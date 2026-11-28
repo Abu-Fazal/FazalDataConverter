@@ -2,13 +2,14 @@
   "name": "fazaldataconverter-monorepo",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Secure web-based bidirectional converter for Excel and JSON files",
   "workspaces": [
     "frontend",
     "backend"
   ],
   "allowScripts": {
-    "bcrypt@5.1.1": true
+    "bcrypt": true
   },
   "scripts": {
     "dev": "npm run dev --workspace=frontend & npm run dev --workspace=backend",
