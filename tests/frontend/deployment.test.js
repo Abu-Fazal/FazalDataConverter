@@ -18,11 +18,30 @@ describe('Vercel frontend project (repository root)', () => {
     expect(config.installCommand).toContain('--package-lock=false');
     // Vercel sets NODE_ENV=production; without --include=dev npm skips vite.
     expect(config.installCommand).toContain('--include=dev');
+    // npm 12 approves the script but does not build it retroactively.
+    expect(config.installCommand).toContain('npm rebuild bcrypt');
   });
 
   it('allowlists the bcrypt native build for npm 12 install-script blocking', () => {
     const rootPackage = readJson('package.json');
-    expect(rootPackage.allowScripts).toMatchObject({ 'bcrypt@5.1.1': true });
+    expect(rootPackage.allowScripts).toMatchObject({ bcrypt: true });
+  });
+
+  it('declares the root package as ESM so api/ functions load natively', () => {
+    const rootPackage = readJson('package.json');
+    expect(rootPackage.type).toBe('module');
+  });
+
+  it('routes nested /api paths to the Express function before the SPA fallback', () => {
+    const apiRewrite = config.rewrites.findIndex(
+      (rewrite) => rewrite.source === '/api/:path*' && rewrite.destination === '/api'
+    );
+    const spaFallback = config.rewrites.findIndex(
+      (rewrite) => rewrite.source === '/(.*)' && rewrite.destination === '/index.html'
+    );
+
+    expect(apiRewrite, 'missing /api/:path* -> /api rewrite').toBeGreaterThanOrEqual(0);
+    expect(apiRewrite).toBeLessThan(spaFallback);
   });
 
   it('builds the frontend workspace and serves frontend/dist', () => {

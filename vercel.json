@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install --package-lock=false --include=dev --no-audit --no-fund",
+  "installCommand": "npm install --package-lock=false --include=dev --no-audit --no-fund && npm rebuild bcrypt",
   "buildCommand": "npm run build --workspace=frontend",
   "outputDirectory": "frontend/dist",
   "functions": {
@@ -10,6 +10,10 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api"
+    },
     {
       "source": "/admin",
       "destination": "/shell.html"
