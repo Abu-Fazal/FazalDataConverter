@@ -28,6 +28,7 @@ User-directed rollout order: **navbar → footer → home hero → each home sec
 | Footer | DONE (2026-11-29) | Clip/crop mask reveal on headings + wordmark + copyright, staggered link fade, 200ms hover colour/shift; footer-only content trims (see below) |
 | Home hero | DONE (2026-11-29) | Mount-time stagger (badge → h1 → copy → CTAs → chips → visual), gradient-lavender hero card, ambient colour blobs, hover/tap CTAs, verified conversion preview panel at `lg` |
 | Home sections | DONE (2026-11-29) | Highlights cards (stagger + lift + gradient top bar), overview/how-it-works/definitions reveal, conversion matrix restyled (interactive table, stacked cards below `sm`), FAQ rebuilt as sabr-style accordion, recent conversions reveal; `HomePage` gap `56/80/96px` so sections no longer touch |
+| Converter page | DONE (2026-11-29) | Mount-stagger gradient hero with numbered 1-2-3 flow, direction cards (hover lift/tap, gradient selected state + check), step cards with gradient step badges, explicit Upload button in dropzone, Change file / Remove file actions, gradient "You will get" summary bar, hover/tap Run CTA, review panel restyle |
 
 Home page decisions (2026-11-29):
 
@@ -36,6 +37,13 @@ Home page decisions (2026-11-29):
 - **Conversion matrix stays a real `<table>`** (`caption` / `scope="col"` / rowgroup roles) to keep GEO-AEO-IEO extractability; cells stack below `sm` instead of using a horizontal scroll container. `tests/frontend/responsive.test.js` was updated to assert this stacked layout (the old assertion required the removed `min-w-[36rem]` scroll wrapper).
 - **Recent conversions** keeps the three preview cards but all status badges (completed/processing/failed) are removed, per instruction; cards now show file type icon, filename, direction, date.
 - Entry reveal uses `whileInView`; hero uses `animate` on mount. All motion shares `DURATION`/`EASE`/`STAGGER`/`VIEWPORT` tokens.
+
+Converter page decisions (2026-11-29):
+
+- **Upload is now an explicit `Upload file` button** inside the dropzone (opens the device file picker); drag and drop still works. The old whole-surface click role/button was removed so there is no nested interactive control.
+- **Selected-file card** exposes two labelled actions: `Change file` (reopens the picker and replaces the current file, starting a fresh validation) and `Remove file` (clears file, upload, inspection, selections and overrides). The hidden input resets `value` after every pick so the same file can be chosen again.
+- **Clarity pass**: hero states the 1-2-3 flow, Step 02 ends with a "You will get" summary (output format + direction + engine + correction count), and the preview panel is retitled "Check the data before converting".
+- All buttons/cards use the shared hover-lift + tap-scale pattern; page header animates on mount, step sections and direction grid reveal on scroll.
 
 Navbar behaviour decisions:
 
@@ -47,9 +55,9 @@ Navbar behaviour decisions:
 
 Footer content decisions (owner-directed, 2026-11-29): removed "Precision Data Pipeline" subtitle, the System Operational / 99.99% badge, `v2.4` badge, R2 link dot, `100%` badge, "Browser-First Engine", and all bottom-bar links (Privacy / Terms / Security Spec / System Health). Bottom bar is now only the centred copyright. Columns are now Product / Navigation (navbar routes: Home, Converter, History, About) / Legal & Trust; the Platform column was removed. Legal & Trust links to real pages: `/privacy` and `/terms` (new `PrivacyPage`/`TermsPage`, SEO entries + prerender), `/about#trust`, and `/about#data-isolation` (new About section with real isolation content). Convertor consent links now point at `/privacy` and `/terms`. AppShell also resets scroll to top on route change and smooth-scrolls hash targets.
 
-Build impact: JS `258.95 kB gzip` (was 252.83; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
+Build impact: JS `261.0 kB gzip` (was 258.95; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
 
-Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout.
+Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors.
 
 ---
 
