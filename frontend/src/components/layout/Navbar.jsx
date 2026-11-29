@@ -24,9 +24,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '../ui/dropdown-menu.jsx';
-import { authApi } from '@/services/auth.api';
-import { cn } from '@/lib/utils';
+} from '@/components/ui/dropdown-menu.jsx';
+import { authApi } from '@/modules/auth/auth.api.js';
+import { cn } from '@/components/ui/utils.js';
 
 const primaryLinks = [
   { name: 'Home', href: '/', icon: Home },

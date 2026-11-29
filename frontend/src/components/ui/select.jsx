@@ -1,6 +1,6 @@
 import { forwardRef } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const Select = forwardRef(({ className, error = false, children, ...props }, ref) => (
   <div className="relative w-full">

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Slot } from '@radix-ui/react-slot';
 import { forwardRef } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const buttonVariants = {
   default: 'bg-brand-primary text-text-inverse hover:bg-brand-primary-dark focus-visible:ring-brand-primary focus-visible:ring-2 focus-visible:ring-offset-2 shadow-sm',

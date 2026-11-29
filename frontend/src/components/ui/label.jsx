@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const Label = forwardRef(({ className, required = false, children, ...props }, ref) => (
   <label

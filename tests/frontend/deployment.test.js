@@ -72,21 +72,8 @@ describe('Vercel frontend project (repository root)', () => {
   });
 });
 
-describe('Standalone backend Vercel project', () => {
-  const config = readJson('backend/vercel.json');
-
-  it('routes every request into the Express API function', () => {
-    expect(config.rewrites).toEqual([{ source: '/(.*)', destination: '/api/index' }]);
-  });
-});
-
-describe('Serverless API entry points', () => {
-  const entries = [
-    'api/index.js',
-    'api/[...path].js',
-    'backend/api/index.js',
-    'backend/api/[...path].js',
-  ];
+describe('Serverless API entry point', () => {
+  const entries = ['api/index.js'];
 
   it.each(entries)('%s exports the Express app as default', async (entry) => {
     const source = read(entry);
@@ -97,20 +84,17 @@ describe('Serverless API entry points', () => {
     expect(typeof module.default).toBe('function');
   });
 
-  it('reuses the same backend app for the root and standalone projects', () => {
-    expect(read('api/index.js')).toContain("../backend/src/app.js");
-    expect(read('api/[...path].js')).toContain("../backend/src/app.js");
-    expect(read('backend/api/index.js')).toContain("../src/app.js");
-    expect(read('backend/api/[...path].js')).toContain("../src/app.js");
+  it('reuses the backend Express app instead of duplicating routes', () => {
+    expect(read('api/index.js')).toContain('../backend/src/app.js');
   });
 });
 
 describe('Frontend to backend communication contract', () => {
   it('defaults API calls to same-origin /api and strips trailing slashes', async () => {
-    const { API_BASE } = await import('../../frontend/src/services/apiBase.js');
+    const { API_BASE } = await import('../../frontend/src/config/frontend.config.js');
     expect(API_BASE).toBe('/api');
 
-    const source = fs.readFileSync(path.join(FRONTEND, 'src/services/apiBase.js'), 'utf8');
+    const source = fs.readFileSync(path.join(FRONTEND, 'src/config/frontend.config.js'), 'utf8');
     expect(source).toMatch(/VITE_API_URL\s*\|\|\s*'\/api'/);
   });
 
@@ -139,7 +123,7 @@ describe('Production runtime posture', () => {
   });
 
   it('uses hardened session cookies and Mongo-backed sessions in production', () => {
-    const source = read('backend/src/middlewares/session.js');
+    const source = read('backend/src/core/middleware/request.middleware.js');
     expect(source).toContain("name: 'fdc.sid'");
     expect(source).toContain('secure: isProd');
     expect(source).toContain("sameSite: isProd ? 'none' : 'lax'");
@@ -148,7 +132,7 @@ describe('Production runtime posture', () => {
   });
 
   it('stores files in /tmp on Vercel instead of the read-only project tree', () => {
-    const source = read('backend/src/config/env.js');
+    const source = read('backend/src/core/config/backend.config.js');
     expect(source).toContain("'/tmp/fazal-storage'");
     expect(source).toContain('process.env.VERCEL');
   });

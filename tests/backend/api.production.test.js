@@ -68,7 +68,7 @@ describe('Registered account routes still require a session', () => {
       '../../backend/src/modules/account/account.routes.js'
     );
     const { createSessionMiddleware } = await import(
-      '../../backend/src/middlewares/session.js'
+      '../../backend/src/core/middleware/request.middleware.js'
     );
 
     const synthetic = express();

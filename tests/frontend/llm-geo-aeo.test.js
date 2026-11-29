@@ -8,7 +8,7 @@ import {
   HOME_FAQS,
   HOW_IT_WORKS,
   PRODUCT_SUMMARY,
-} from '../../frontend/src/content/landing.js';
+} from '../../frontend/src/components/common/landing.js';
 
 const SITE_URL = 'https://fazaldataconverter.com';
 let home;

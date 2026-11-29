@@ -66,15 +66,15 @@ describe('viewport and fluid layout', () => {
 
 describe('responsive coverage of core screens', () => {
   const screens = [
-    'src/components/home/HeroSection.jsx',
-    'src/components/home/AnswerSection.jsx',
-    'src/components/converter/ConverterPage.jsx',
-    'src/components/history/UserHistory.jsx',
-    'src/components/history/HistoryTable.jsx',
-    'src/components/account/AccountPage.jsx',
-    'src/components/admin/AdminDashboard.jsx',
-    'src/components/admin/AdminSettingsPage.jsx',
-    'src/components/auth/LoginPage.jsx',
+    'src/components/common/HeroSection.jsx',
+    'src/components/common/AnswerSection.jsx',
+    'src/modules/converter/ConverterPage.jsx',
+    'src/modules/history/HistoryPage.jsx',
+    'src/modules/history/HistoryList.jsx',
+    'src/modules/account/AccountPage.jsx',
+    'src/modules/admin/AdminDashboard.jsx',
+    'src/modules/admin/MaintenanceSettings.jsx',
+    'src/modules/auth/LoginPage.jsx',
   ];
 
   it('adapts each core screen with at least one breakpoint (sign-in is intentionally full-bleed)', () => {
@@ -99,7 +99,7 @@ describe('responsive coverage of core screens', () => {
   });
 
   it('keeps tables scrollable inside their own containers', () => {
-    const matrix = readFrontendFile('src/components/home/ConversionMatrixSection.jsx');
+    const matrix = readFrontendFile('src/components/common/ConversionMatrixSection.jsx');
     expect(matrix).toContain('overflow-x-auto');
     expect(matrix).toContain('min-w-[36rem]');
   });

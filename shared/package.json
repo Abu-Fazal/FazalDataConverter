@@ -1,0 +1,7 @@
+{
+  "name": "fazaldataconverter-shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared constants, validators, and schemas for FazalDataConverter"
+}

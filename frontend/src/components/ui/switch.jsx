@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const Switch = forwardRef(
   ({ className, checked = false, onCheckedChange, disabled = false, id, 'aria-label': ariaLabel, ...props }, ref) => (

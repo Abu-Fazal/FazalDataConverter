@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const Table = forwardRef(({ className, caption, children, ...props }, ref) => (
   <div className="w-full overflow-x-auto rounded-xl border border-border-subtle bg-surface-primary shadow-card">
