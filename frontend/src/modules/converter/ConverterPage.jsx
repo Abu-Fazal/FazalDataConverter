@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertCircle,
+  ArrowRight,
   Braces,
+  Check,
   CheckCircle2,
   Code2,
   Database,
@@ -11,10 +14,14 @@ import {
   Loader2,
   Monitor,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   Table2,
+  Trash2,
+  UploadCloud,
   X,
   Zap,
 } from 'lucide-react';
@@ -28,6 +35,9 @@ import { ConsentModal } from '@/modules/converter/ConsentModal.jsx';
 import { BrowserFallbackConsent } from '@/modules/converter/BrowserFallbackConsent.jsx';
 import { SheetSelectorModal } from '@/modules/converter/SheetSelector.jsx';
 import { OutputReview } from '@/modules/converter/ConversionResult.jsx';
+import { Reveal, Stagger } from '@/motion/Reveal.jsx';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { fadeUp } from '@/motion/variants.js';
 import {
   createJob,
   discardUpload,
@@ -112,15 +122,46 @@ function cellSignal(header, value, type) {
   return null;
 }
 
-function StepHeading({ step, title, badge }) {
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
+
+const FILE_TYPE_STYLES = {
+  sheet: { icon: FileSpreadsheet, className: 'bg-success-bg text-success-text' },
+  json: { icon: Braces, className: 'bg-brand-primary-soft text-brand-primary' },
+  js: { icon: Code2, className: 'bg-warning-bg text-warning-text' },
+  bson: { icon: Database, className: 'bg-accent-cyan-soft text-accent-cyan-dark' },
+};
+
+function fileTypeStyle(name = '') {
+  const ext = extensionOf(name);
+  if (['xlsx', 'xls', 'xlsm'].includes(ext)) return FILE_TYPE_STYLES.sheet;
+  if (ext === 'json') return FILE_TYPE_STYLES.json;
+  if (ext === 'js') return FILE_TYPE_STYLES.js;
+  return FILE_TYPE_STYLES.bson;
+}
+
+function StepHeading({ step, title, hint }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <span className="flex h-7 min-w-7 items-center justify-center rounded-md bg-brand-primary-soft px-1.5 text-label-md font-semibold text-brand-primary-deep">
-        {step}
+    <div className="flex flex-col gap-3 border-b border-border-subtle pb-4 sm:flex-row sm:items-center">
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-brand text-label-lg font-semibold text-white shadow-sm">
+          {step}
+        </span>
+        <div>
+          <h2 className="text-headline-sm text-text-primary">{title}</h2>
+          {hint && <p className="mt-0.5 text-body-sm text-text-muted">{hint}</p>}
+        </div>
+      </div>
+      <span className="hidden shrink-0 items-center rounded-full border border-border-subtle bg-surface-secondary px-2.5 py-1 text-label-sm uppercase tracking-wider text-text-muted sm:ml-auto sm:inline-flex">
+        Step {step}
       </span>
-      <h2 className="text-headline-sm text-text-primary">{title}</h2>
-      <span className="text-label-md text-text-muted">Step {step}</span>
-      {badge}
     </div>
   );
 }

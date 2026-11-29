@@ -33,14 +33,14 @@ import { MotionProvider } from '@/motion/MotionProvider.jsx';
 
 function HomePage() {
   return (
-    <>
+    <div className="flex flex-col gap-14 sm:gap-20 lg:gap-24">
       <HeroSection />
       <SecondarySection />
       <AnswerSection />
       <ConversionMatrixSection />
       <FaqSection />
       <HistorySection />
-    </>
+    </div>
   );
 }
 

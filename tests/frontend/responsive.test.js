@@ -98,9 +98,13 @@ describe('responsive coverage of core screens', () => {
     expect(responsiveGrids.length).toBeGreaterThanOrEqual(5);
   });
 
-  it('keeps tables scrollable inside their own containers', () => {
+  it('keeps the conversion matrix readable at 320px without horizontal scrolling', () => {
     const matrix = readFrontendFile('src/components/common/ConversionMatrixSection.jsx');
-    expect(matrix).toContain('overflow-x-auto');
-    expect(matrix).toContain('min-w-[36rem]');
+    expect(matrix).toContain('<table');
+    expect(matrix).toContain('<caption');
+    // Cell labels repeat per column on small screens, so the table stacks instead of
+    // forcing a scroll container on the narrowest supported width.
+    expect(matrix).toContain('sm:hidden');
+    expect(matrix).not.toContain('min-w-[36rem]');
   });
 });

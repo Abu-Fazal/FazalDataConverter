@@ -1,47 +1,75 @@
-import { ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
+import { m } from 'motion/react';
+import { BadgeCheck, ShieldCheck, Zap } from 'lucide-react';
+import { cn } from '@/components/ui/utils.js';
+import { Stagger, StaggerItem } from '@/motion/Reveal.jsx';
+import { DURATION, EASE } from '@/motion/tokens.js';
+import { fadeUp } from '@/motion/variants.js';
 
-/**
- * Home Secondary Section (Phase 5).
- * Grid of key feature cards per PRD §1.2 design specifications.
- */
+const features = [
+  {
+    icon: ShieldCheck,
+    title: 'Secure',
+    description: 'Bank-level encryption and ownership validation per userId. No unauthorized access.',
+    iconClass: 'bg-brand-primary-soft text-brand-primary',
+    barClass: 'bg-gradient-brand',
+    hoverBorder: 'hover:border-brand-primary-border',
+  },
+  {
+    icon: Zap,
+    title: 'Fast',
+    description: 'Conversion processing: up to 50MB files within 60 seconds per PRD specifications.',
+    iconClass: 'bg-accent-cyan-soft text-accent-cyan-dark',
+    barClass: 'bg-gradient-indigo-cyan',
+    hoverBorder: 'hover:border-accent-cyan-border',
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Trusted',
+    description: '1-year immutable audit logs. Security logs read-only with mandatory retention.',
+    iconClass: 'bg-brand-secondary-soft text-brand-secondary',
+    barClass: 'bg-gradient-violet-pink',
+    hoverBorder: 'hover:border-brand-secondary-border',
+  },
+];
+
 export function SecondarySection() {
-  const features = [
-    {
-      icon: ShieldCheck,
-      title: 'Secure',
-      description: 'Bank-level encryption and ownership validation per userId. No unauthorized access.',
-    },
-    {
-      icon: CheckCircle2,
-      title: 'Fast',
-      description: 'Conversion processing: up to 50MB files within 60 seconds per PRD specifications.',
-    },
-    {
-      icon: Clock,
-      title: 'Trusted',
-      description: '1-year immutable audit logs. Security logs read-only with mandatory retention.',
-    },
-  ];
-
   return (
-    <div className="bg-surface-primary py-12 px-4 max-w-5xl mx-auto">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {features.map((feature) => {
-          const Icon = feature.icon;
-          return (
-          <div
-            key={feature.title}
-            className="group border border-border-subtle rounded-xl p-6 hover:bg-surface-secondary transition-colors"
-          >
-            <div className="h-12 w-12 group-hover:scale-110 group-hover:text-brand-primary flex items-center justify-center mb-4">
-              <Icon className="w-8 h-8 text-brand-primary" aria-hidden="true" />
-            </div>
-            <h3 className="text-lg font-semibold text-text-primary group-hover:text-brand-primary mb-2">{feature.title}</h3>
-            <p className="text-sm text-text-secondary leading-relaxed">{feature.description}</p>
-          </div>
-          );
-        })}
-      </div>
-    </div>
+    <Stagger as="section" aria-label="Product highlights" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {features.map((feature) => {
+        const Icon = feature.icon;
+        return (
+          <StaggerItem key={feature.title} variants={fadeUp} className="h-full">
+            <m.div
+              whileHover={{ y: -6 }}
+              transition={{ duration: DURATION.base, ease: EASE }}
+              className={cn(
+                'group relative h-full overflow-hidden rounded-2xl border border-border-subtle bg-surface-primary p-6 shadow-card transition-[box-shadow,border-color] duration-300 hover:shadow-card-hover',
+                feature.hoverBorder,
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 ease-out group-hover:scale-x-100',
+                  feature.barClass,
+                )}
+              />
+              <span
+                className={cn(
+                  'flex h-12 w-12 items-center justify-center rounded-xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110',
+                  feature.iconClass,
+                )}
+              >
+                <Icon className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <h3 className="mt-4 text-headline-sm text-text-primary">{feature.title}</h3>
+              <p className="mt-2 text-body-sm leading-relaxed text-text-secondary">
+                {feature.description}
+              </p>
+            </m.div>
+          </StaggerItem>
+        );
+      })}
+    </Stagger>
   );
 }
