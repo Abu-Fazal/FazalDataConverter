@@ -12,7 +12,7 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 - **Roadmap:** Phases 0–8 (Figma + SEO + QA) COMPLETE; Phase 9 (P0–P10) NEXT
 - **Completion:** PRD/TRD ≈ **54% weighted** (UI ≈ 90%, backend/prod ≈ 45%); **NOT production-ready** — see audit below
 - **Tests:** 21 files / 195 tests pass; frontend build passes; no real DB/R2 integration yet
-- **Last Updated By:** Qoder (motion system through History page, Phase 9 plan)
+- **Last Updated By:** Qoder (motion system through About page redesign, Phase 9 plan)
 - **Last Updated:** 2026-11-29
 
 ---
@@ -30,6 +30,7 @@ User-directed rollout order: **navbar → footer → home hero → each home sec
 | Home sections | DONE (2026-11-29) | Highlights cards (stagger + lift + gradient top bar), overview/how-it-works/definitions reveal, conversion matrix restyled (interactive table, stacked cards below `sm`), FAQ rebuilt as sabr-style accordion, recent conversions reveal; `HomePage` gap `56/80/96px` so sections no longer touch |
 | Converter page | DONE (2026-11-29) | Mount-stagger gradient hero with numbered 1-2-3 flow, direction cards (hover lift/tap, gradient selected state + check), step cards with gradient step badges, explicit Upload button in dropzone, Change file / Remove file actions, gradient "You will get" summary bar, hover/tap Run CTA, review panel restyle |
 | History page | DONE (2026-11-29) | Mount-stagger header/stat/filter/table/info blocks, gradient-lavender header card + ambient blobs, stat cards with hover lift + gradient top bar + icon scale + animated progress, table header tint, row hover inset brand accent, icon-tile/scale micro-interactions, hover/active micro-states on icon actions, pagination and buttons; drawer stored-file cards lift on hover |
+| About page | DONE (2026-11-29) | Full redesign: story hero (word-mask reveal, parallax blobs, animated conversion preview, floating chips), count-up stat band, 3-chapter scroll timeline with drawn gradient line, founder section (cursor spotlight, tilt card, rotating conic ring, principles/duties), pipeline strip, recoloured specs, support/trust/isolation kept with anchors, final CTA; admin console link removed |
 
 Home page decisions (2026-11-29):
 
@@ -54,6 +55,14 @@ History page decisions (2026-11-29):
 - **Table rows** get a brand inset left accent + `brand-primary-soft/40` hover tint; source icon tile and direction pill react via `group-hover`; icon actions and pagination gain `active:scale-95`.
 - Header card and the bottom PRD info strip use `bg-gradient-lavender` (with brand border on the strip) to carry the home/converter colour language.
 
+About page decisions (2026-11-29):
+
+- **Existing content and anchors preserved**: all four original blocks (specs, support, trust, data isolation) are still on the page, and `#support`, `#trust`, `#data-isolation` ids remain for footer deep links and GEO/anchor tests. Only the admin console button/link was removed (and the copy mentioning it was rewritten).
+- **New storytelling sections**: story hero, count-up stat band, three-chapter scroll timeline (drawn gradient line via `useScroll` + spring), founder section, conversion pipeline strip, final CTA.
+- **Founder content uses Abu Fazal — Founder & Lead Engineer**, with product-focused claims only (engine design, validation rules, privacy model); no invented credentials or history. `founderDuties`/`principles` arrays are the single place to edit this copy.
+- **Heavy motion, reduced-motion safe**: hero words masked and staggered on mount, scroll parallax on hero blobs, pointer spotlight + tilt on the founder card (guarded by `useReducedMotion`), infinite float chips and rotating conic ring via `m` (MotionConfig disables transforms for reduced-motion users).
+- **SSR-safe count-up**: counters initialise at their final value, so the prerendered HTML carries real figures (50 MB / 100% / 0 / 3 formats) and only animate down-to-up on the client.
+
 Navbar behaviour decisions:
 
 - **Support removed permanently** from desktop links, drawer links, and nav hash logic.
@@ -64,9 +73,9 @@ Navbar behaviour decisions:
 
 Footer content decisions (owner-directed, 2026-11-29): removed "Precision Data Pipeline" subtitle, the System Operational / 99.99% badge, `v2.4` badge, R2 link dot, `100%` badge, "Browser-First Engine", and all bottom-bar links (Privacy / Terms / Security Spec / System Health). Bottom bar is now only the centred copyright. Columns are now Product / Navigation (navbar routes: Home, Converter, History, About) / Legal & Trust; the Platform column was removed. Legal & Trust links to real pages: `/privacy` and `/terms` (new `PrivacyPage`/`TermsPage`, SEO entries + prerender), `/about#trust`, and `/about#data-isolation` (new About section with real isolation content). Convertor consent links now point at `/privacy` and `/terms`. AppShell also resets scroll to top on route change and smooth-scrolls hash targets.
 
-Build impact: JS `261.86 kB gzip` (was 261.0; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
+Build impact: JS `280.28 kB gzip` (was 261.86; budget 320). The About redesign is the largest single-page addition so far (long page + 20 icons + scroll/pointer hooks); if more pages get this treatment the 320 kB budget will need attention (code-splitting or trimming). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
 
-Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors. History page (2026-11-29): build OK, 195 tests pass, all new utilities confirmed in the built CSS (`inset_3px` row accent, `group-hover:scale-*`, hover lifts, gradients); live visual pass not possible because `/history` is AuthGuard-protected and the in-app browser had no signed-in session (sign-in click blocked by the tool classifier).
+Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors. History page (2026-11-29): build OK, 195 tests pass, all new utilities confirmed in the built CSS (`inset_3px` row accent, `group-hover:scale-*`, hover lifts, gradients); live visual pass not possible because `/history` is AuthGuard-protected and the in-app browser had no signed-in session (sign-in click blocked by the tool classifier). About page (2026-11-29): build OK (5 routes), 195 tests pass; prerendered `dist/about/index.html` carries the fixed spaced h1, 50 MB / never executed / temporary processing files / only its own facts, and no `/admin` link; live `/about` at the 531px surface shows all 8 h2 sections, all five anchor ids (`story`, `founder`, `support`, `trust`, `data-isolation`), zero admin links, no horizontal overflow (521 vs 531), and zero console errors. The in-app browser surface stays `visibilityState: hidden`, so rAF/IntersectionObserver are paused and animation end-states (opacity 1) could not be observed — structural checks only.
 
 ---
 
