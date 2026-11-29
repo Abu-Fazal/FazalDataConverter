@@ -8,10 +8,275 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 
 ## Overall Project Status
 
-- **Current Task:** Phase 8 complete — all phases done (QA, CI, Vercel deployment hardening)
-- **Roadmap:** 9 phases (0–8) to implement all 18 Figma screens from `docs/FIMGA.zip` plus SEO landing
-- **Last Updated By:** Qoder (Phases 0–8 complete; 19 test files / 184 tests pass; live 5173↔5000 verified)
-- **Last Updated:** 2026-11-28
+- **Current Task:** Phase 9 — Production readiness (audit complete, 54-chunk plan ready, P0 not started)
+- **Roadmap:** Phases 0–8 (Figma + SEO + QA) COMPLETE; Phase 9 (P0–P10) NEXT
+- **Completion:** PRD/TRD ≈ **54% weighted** (UI ≈ 90%, backend/prod ≈ 45%); **NOT production-ready** — see audit below
+- **Tests:** 21 files / 195 tests pass; frontend build passes; no real DB/R2 integration yet
+- **Last Updated By:** Qoder (full PRD/TRD audit + Phase 9 plan)
+- **Last Updated:** 2026-11-29
+
+---
+
+## Production Readiness Audit (2026-11-29)
+
+**Verdict: NOT production-ready. PRD/TRD completion ≈ 54% (weighted).**
+
+| Metric | Value |
+|---|---|
+| Requirement items audited | 71 |
+| Full / almost done | 15 (21%) |
+| Partial | 30 (42%) |
+| Missing / broken | 26 (37%) |
+| Production gates passed | 0 / 8 |
+
+### Module completion
+
+| Area | % | Blocking gap |
+|---|---|---|
+| UI, 18 Figma screens, SEO, a11y | 90 | final polish only |
+| Excel → JSON | 55 | dates, formulas, workbook schema |
+| JSON → Excel / BSON | 45 | BSON→Excel, round-trip loss |
+| Validation & error reports | 60 | magic bytes, quarantine |
+| Output verification | 15 | hardcoded `verified:true / 100%` |
+| Browser processing | 85 | — |
+| Server / large jobs | 40 | in-memory `setImmediate`, not serverless-safe |
+| Google login + multi-device sessions | 85 | real-client test pending |
+| Admin auth / lockout / recovery | 55 | recovery has no token/email |
+| Registered history / files | 30 | in-memory, no quota, no 10-record cap |
+| Admin panel | 70 | reports + admin audit log missing |
+| MongoDB layer | 5 | `connectDatabase()` never called |
+| Cloudflare R2 | 10 | fake URL, no SDK upload |
+| Consent / issue reports | 10 | APIs + DB records missing |
+| Security (CSRF, rate limit, authz) | 40 | critical holes below |
+| Tests / CI | 50 | backend suite not gated, no E2E |
+| Ops / backup / monitoring | 10 | none |
+
+### Critical bugs / blockers
+
+| # | Issue | Severity | Location |
+|---|---|---|---|
+| 1 | `GET /api/files/download/:filename` has no auth/ownership | Critical | `backend/src/modules/storage/storage.routes.js:12` |
+| 2 | Output verification hardcoded true/100% | Critical | `converter.worker.js:74`, `converter.routes.js:365` |
+| 3 | `connectDatabase()` never called; all state in Maps | Critical | `core/database/database.connection.js:6` |
+| 4 | R2 upload returns fake URL, no object stored | Critical | `cloudflare-r2.service.js:52` |
+| 5 | Admin can download user files (PRD forbids) | Critical | `jobs.routes.js` ownership bypass |
+| 6 | In-memory jobs/uploads do not survive serverless invocations | High | `jobManager`, Vercel |
+| 7 | History/quotas/lockout/settings in memory | High | `adminStore.js:24` |
+| 8 | Dates always `T00:00:00.000Z` | High | conversion engine |
+| 9 | No CSRF; prod cookie `SameSite=None` | High | session config |
+| 10 | No rate limiting (library installed, unused) | High | `app.js` |
+| 11 | Admin password recovery creates/sends no token | High | auth routes |
+| 12 | No `session.regenerate()` on login | Medium | auth |
+| 13 | Invalid ObjectId accepted; `.js` treated as JSON | Medium | validation |
+| 14 | Job timeout unused; cancel races | Medium | worker |
+| 15 | CSV export formula injection | Medium | admin logs |
+| 16 | `/api/health` does not check DB/R2 | Medium | health |
+| 17 | CI does not run backend tests / lint / audit | Medium | `.github/workflows/ci.yml` |
+| 18 | ~104 stub files (`export {}`) | Low | backend + frontend |
+
+### Missing endpoints / screens
+
+| Missing | Reference |
+|---|---|
+| `/api/conversions` list + delete | TRD §10.7-B |
+| `/api/consents/current`, `/accept`, `/history` | TRD §10.7-D |
+| `/api/reports`, `/api/admin/reports/:id` GET/PATCH | TRD §10.7-E |
+| `/api/admin/logs/admin` | TRD §10.7-F |
+| `/api/files/:fileId` GET + DELETE | TRD §10.7-C |
+| `/api/auth/admin/session` + `/admin/logout` | TRD §10.7-A |
+| Admin password reset endpoints | TRD §11.10 |
+| Admin Reports + Audit Log routes, user report form, Privacy/Terms pages, admin recovery UI | PRD §8–9 |
+
+---
+
+## AI Agent Effort Estimate
+
+| Plan | AI hours | Calendar (1 agent) | Calendar (2 agents) | Result |
+|---|---|---|---|---|
+| MVP (production blockers only) | ~110–145 h | 3–4 weeks | 2–2.5 weeks | Deployable, ~75–80% PRD |
+| Full PRD/TRD compliance | ~220–300 h | 6–8 weeks | 3.5–4.5 weeks | ~100% + QA sign-off |
+| Human developer comparison | 460–600 h | 12–15 weeks | — | — |
+
+Assumptions: ~6 effective agent-hours/day, human review in loop, credentials available. No AI can guarantee a **bug-free** product; production-ready = all QA gates + human sign-off.
+
+| Item | AI capability |
+|---|---|
+| Code, tests, refactor | Yes — 85–95% of work |
+| Self-debug + regression | Yes, but can loop; human review required |
+| "Bug-free" guarantee | No — impossible for any human or AI |
+| MongoDB Atlas / R2 / Google Console / Vercel env setup | No — needs owner credentials |
+| Real 10/50 MB performance + load test | Partly — needs deployed infra + time |
+| Security sign-off, PRD decisions (PD-01/02), go-live approval | No — human required |
+
+**Blocking inputs from owner:** `MONGODB_URI`, R2 keys (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`), Google OAuth client ID + secret + redirect URI, email provider for admin recovery, Vercel env access. **Dependency approvals needed:** `@aws-sdk/client-s3` (+ presigner), Playwright, email SDK (or approved no-dependency alternative).
+
+---
+
+## Phase 9 Master Plan — Production Readiness (P0–P10, 54 chunks)
+
+Rule: one chunk at a time; mark `[x]` here only after its DoD test passes.
+
+### P0 — Foundation & safety (12–16 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P0.1 | Central env contract + Zod validation, fail-fast in production | Boot refuses with clear error if Mongo/R2/Google/admin secrets missing; `.env.example` complete |
+| P0.2 | Call `connectDatabase()` in `server.js` and `api/index.js`; graceful test bypass | Mongo connects once; logs readyState; tests still run offline |
+| P0.3 | Request IDs + unified `{success,message,data/error}` envelope + secret redaction | Every error has `requestId`; no stack/secrets leak |
+| P0.4 | CI gate: backend tests + build + `npm audit` | CI red on any backend failure or high vuln |
+
+### P1 — MongoDB persistence (26–34 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P1.1 | 8 Mongoose models (`users`, `admins`, `conversions`, `files`, `consents`, `securityLogs`, `adminLogs`, `reports`) + indexes | Indexes match TRD §9.5; schema tests pass |
+| P1.2 | User repository + delete in-memory registry; Google upsert → DB | Login survives restart; unique googleId/email |
+| P1.3 | Conversions + files repositories; history API DB-backed | History survives restart; pagination/filter/sort |
+| P1.4 | Admin queries from DB (dashboard/users/conversions/failures) | Restart-safe metrics; no `Map()` source |
+| P1.5 | Enforce 1 GB quota + 10-record cap + capacity messages | 11th save blocked with clear message; no auto-delete |
+
+### P2 — Cloudflare R2 real storage (18–26 h) — dependency approval gate
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P2.1 | S3 client: upload / download / delete / presign | Real object round-trip against test bucket |
+| P2.2 | Upload + output pipeline writes to R2; Mongo stores object keys | Metadata and object always paired |
+| P2.3 | Controlled delete: R2 first → Mongo, retry + pending state | Failed R2 delete never removes metadata |
+| P2.4 | Temp cleanup schedule + startup recovery | Expired/orphan temp removed; active jobs untouched |
+
+### P3 — Conversion correctness (34–46 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P3.1 | Fixture pack (dates, formulas, merges, styles, multi-sheet, 50 MB) | Fixtures committed under tests |
+| P3.2 | Date/time correctness | Real time preserved; no forced `T00:00:00Z` |
+| P3.3 | Normal JSON shape per TRD (formula/style keys) | Schema tests pass |
+| P3.4 | Workbook JSON full TRD §8 schema | Round-trip fixture equality |
+| P3.5 | JSON → Excel mapping + round-trip | No unintended data loss |
+| P3.6 | BSON: Decimal128, ObjectId validation, sidecar, BSON→Excel | Invalid ObjectId rejected; sidecar verified |
+| P3.7 | Legacy `.xls` + magic-byte/structural validation | Renamed/corrupt files rejected with 415/422 |
+
+### P4 — Real output verification (12–16 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P4.1 | Cell/sheet/metadata comparator | Compare input model vs output object |
+| P4.2 | Real coverage % + unsupported-feature report | No hardcoded values anywhere |
+| P4.3 | Wire verification into job, history, admin UI | Mismatch blocks "verified" badge |
+
+### P5 — Serverless-safe jobs (16–22 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P5.1 | Persistent job state machine in Mongo | Job survives invocation/restart |
+| P5.2 | Execution + timeout + idempotency + Vercel duration limits | Timeout enforced; no duplicate output |
+| P5.3 | Cancel semantics + race tests | Cancel after completion is a no-op; temp cleaned |
+| P5.4 | 50 MB strategy: browser default, server only for eligible jobs | Documented rule + enforced |
+
+### P6 — Security hardening (20–28 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P6.1 | Auth + ownership on all file routes; remove admin file access | Guest/other user/admin blocked from contents |
+| P6.2 | CSRF token + Origin validation for state-changing requests | Cross-origin POST rejected |
+| P6.3 | Rate limits (login/upload/conversion/general) via installed lib | 429 + security log on abuse |
+| P6.4 | `session.regenerate()` on login; cookie flags; global logout | Fixation test passes |
+| P6.5 | Zod on every route + standard error codes | 100% route coverage |
+| P6.6 | Quarantine + malicious heuristic + security events | Suspicious file quarantined, logged, not downloadable |
+
+### P7 — Missing PRD/TRD features (24–33 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P7.1 | Consents module + first-conversion gate + DB records | Versioned consent stored; re-consent on change |
+| P7.2 | Reports module + user form + admin routes/UI | Submit → admin list → status update works |
+| P7.3 | Admin audit log endpoint + UI route | Sensitive actions visible, read-only |
+| P7.4 | Admin recovery token + email delivery | Time-limited link works once |
+| P7.5 | Privacy Policy / Terms pages + real links | Footer + consent modal point to real pages |
+| P7.6 | Suspension revokes all sessions; admin metadata-only | Suspended user kicked everywhere |
+
+### P8 — Testing & QA (26–36 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P8.1 | Integration suite against test MongoDB | CRUD/auth/history pass on real DB |
+| P8.2 | API contract + authz/IDOR/CSRF/rate-limit tests | Every endpoint covered, negative cases included |
+| P8.3 | Conversion fixture + BSON round-trip suite | Round-trip equality on all fixtures |
+| P8.4 | E2E guest/user/admin journeys (Playwright) — approval | 3 journeys green in CI |
+| P8.5 | Coverage ≥ 80% gate + CI enforcement | CI fails under threshold |
+
+### P9 — Ops & observability (18–25 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P9.1 | Real health (DB + R2) + post-deploy smoke script | Health 503 on dependency failure |
+| P9.2 | Structured logs + redaction audit | No secrets/PII in logs |
+| P9.3 | Error tracking (PD-01 decision) | Frontend + backend errors visible |
+| P9.4 | Backup/restore + R2 lifecycle runbook | Restore drill documented + verified |
+| P9.5 | OpenAPI spec + Swagger UI | Spec matches routes |
+
+### P10 — Final QA & go-live (15–22 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P10.1 | Performance: 10 MB ≤ 10 s, 50 MB ≤ 60 s | Documented benchmark run |
+| P10.2 | Accessibility + responsive re-audit | WCAG AA re-check passed |
+| P10.3 | Full regression + `npm audit` + security scan | 0 high/critical |
+| P10.4 | TRD traceability matrix statuses updated | Implemented + Passed recorded |
+| P10.5 | Stub cleanup (104 files) + repo tidy | No dead `export {}` files |
+
+**Totals:** ~220–300 AI hours · full compliance 6–8 weeks (1 agent) · MVP path (P0+P1+P2+P4+P5.1–P5.3+P6+P8.2+P9.1+P10.1/P10.3) ≈ 110–145 h → 3–4 weeks.
+
+### Phase 9 — Execution Protocol (work NOT started; waiting for owner go-ahead)
+
+**Start rule:** No chunk starts until the owner explicitly says "start". First chunk is always **P0.1**. Never begin at P3/P6 directly.
+
+**Owner inputs required before/at P0:**
+
+| Input / decision | Needed for | Status |
+|---|---|---|
+| "start" signal | P0.1 | ⏳ waiting |
+| `MONGODB_URI` (test + prod) | P0.2, P1 | ⏳ |
+| R2 keys + bucket | P2 | ⏳ |
+| Google OAuth ID + secret + redirect | live login verification | ⏳ |
+| Email provider choice + keys | P7.4 admin recovery | ⏳ |
+| Approve `@aws-sdk/client-s3` (+ presigner) | P2 | ⏳ |
+| Approve Playwright | P8.4 | ⏳ |
+| PD-01 monitoring tool, PD-02 backup policy | P9.3, P9.4 | ⏳ |
+| MVP-first ya full-compliance-first | order of work | ⏳ |
+
+**Per-chunk loop (strict):**
+1. Read `STATE.md` + the chunk's PRD/TRD section.
+2. Mark chunk `in_progress`; touch only that chunk's files.
+3. Implement + add/adjust tests.
+4. Run targeted tests, then `npm test` if shared code changed.
+5. Mark `[x]` in this file with the test result.
+6. One chunk per turn; never batch unrelated chunks.
+
+**Phase gates (next phase starts only if gate passes):**
+
+| Gate | Pass condition |
+|---|---|
+| G0 | App boots with env validation; Mongo connected; unified errors; CI green |
+| G1 | All user/history/conversion data survives restart; quota enforced |
+| G2 | Real R2 round-trip; delete retry; temp cleanup |
+| G3 | Fixture round-trip equality (dates/formulas/merges/styles/BSON/.xls) |
+| G4 | Verification real (no hardcoded %); mismatch blocks "verified" |
+| G5 | Job survives invocation; timeout + cancel correct |
+| G6 | IDOR/CSRF/rate-limit/session tests pass |
+| G7 | Consent/reports/audit/recovery end-to-end |
+| G8 | ≥80% coverage; E2E green; CI enforces |
+| G9 | Health real; logs redacted; backup runbook verified |
+| G10 | Perf targets met; 0 high/critical; go-live checklist signed |
+
+**Execution order:** P0 → P1 → P2 → P4 → P5 → P3 → P6 → P7 → P8 → P9 → P10.
+(P3 conversion deep-work ko P4/P5 ke baad rakha gaya hai kyunki verification ke bina usko measure nahi kar sakte.)
+
+**Optional parallel mode:** only after G1. Agent A: P2 → P3 → P5. Agent B: P6 → P7 → P8 tests. Do agents same file/port/singleton pe ek saath kaam nahi karenge; har gate ke baad merge + full test.
+
+**Stop conditions (agent must stop and ask):** missing credential, same test failing twice, PRD ambiguity (BSON sidecar, retention, email provider), any need for a new dependency, any destructive/file-delete action.
+
+**Do not touch:** git commands, production data, real user files, `docs/` source-of-truth text without approval.
 
 ---
 
