@@ -29,12 +29,7 @@ const primaryLinks = [
 
 const secondaryLinks = [{ name: 'About', href: '/about', icon: Info }];
 
-const drawerLinks = [
-  { name: 'Home', href: '/', icon: Home },
-  { name: 'Data Converter', href: '/converter', icon: ArrowLeftRight },
-  { name: 'Conversion History', href: '/history', icon: History },
-  { name: 'About & Specs', href: '/about', icon: Info },
-];
+const drawerLinks = [...primaryLinks, { name: 'About', href: '/about', icon: Info }];
 
 export function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
