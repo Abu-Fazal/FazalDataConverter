@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -25,12 +26,25 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.j
 import { Progress } from '@/components/ui/progress.jsx';
 import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { cn } from '@/components/ui/utils.js';
+import { StaggerItem } from '@/motion/Reveal.jsx';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { fadeUp, staggerContainer } from '@/motion/variants.js';
 import { DeleteAccountDialog } from '@/modules/account/DeleteAccountDialog.jsx';
 import { authApi } from '@/modules/auth/auth.api.js';
 import { accountApi } from '@/modules/account/account.api.js';
 import { formatBytes } from '@/modules/history/history.format.js';
 
 const GIB = 1024 * 1024 * 1024;
+
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
 
 function isMobileDevice(device = '') {
   return /Android|iOS|iPhone|iPad/i.test(device);
@@ -61,11 +75,13 @@ function ReadOnlyField({ label, value }) {
   );
 }
 
-function StorageTile({ icon: Icon, label, count, detail }) {
+function StorageTile({ icon: Icon, label, count, detail, tone = 'bg-brand-primary-soft text-brand-primary' }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface-app p-3.5">
-      <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-text-muted">
-        <Icon className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+    <div className="rounded-xl border border-border-subtle bg-surface-app p-3.5 transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:bg-surface-primary">
+      <span className="flex items-center gap-2 text-label-sm uppercase tracking-wider text-text-muted">
+        <span className={cn('flex h-6 w-6 items-center justify-center rounded-lg', tone)} aria-hidden="true">
+          <Icon className="h-3.5 w-3.5" />
+        </span>
         {label}
       </span>
       <p className="mt-1 text-headline-sm font-bold tabular-nums text-text-primary">
@@ -205,28 +221,45 @@ export function AccountPage() {
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <section aria-labelledby="account-heading" className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider">
-            <span className="text-brand-primary">01 / Account &amp; Storage</span>
-            <span className="text-text-muted">{isAdmin ? 'Administrator' : 'Registered User'}</span>
+    <m.section
+      aria-labelledby="account-heading"
+      data-motion
+      initial="hidden"
+      animate="visible"
+      variants={pageContainer}
+      className="space-y-6"
+    >
+      <m.div
+        variants={pageItem}
+        className="relative isolate overflow-hidden rounded-2xl border border-border-subtle bg-gradient-lavender p-5 sm:p-6"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-14 -top-20 h-48 w-48 rounded-full bg-brand-primary/10 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider">
+              <span className="text-brand-primary">01 / Account &amp; Storage</span>
+              <span className="text-text-muted">{isAdmin ? 'Administrator' : 'Registered User'}</span>
+            </div>
+            <h1 id="account-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
+              Account Settings
+            </h1>
+            <p className="max-w-xl text-body-md text-text-secondary">
+              Manage your identity, active session, and the datasets stored in your Cloudflare R2 vault.
+            </p>
           </div>
-          <h1 id="account-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
-            Account Settings
-          </h1>
-          <p className="max-w-xl text-body-md text-text-secondary">
-            Manage your identity, active session, and the datasets stored in your Cloudflare R2 vault.
-          </p>
+          <Badge variant="success" dot className="self-start sm:self-auto">
+            Cloudflare R2 Synced
+          </Badge>
         </div>
-        <Badge variant="success" dot className="self-start sm:self-auto">
-          Cloudflare R2 Synced
-        </Badge>
-      </div>
+      </m.div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-6">
-          <Card>
+        <m.div variants={staggerContainer(0.07)} className="space-y-6">
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <span className="text-label-sm uppercase tracking-wider text-text-muted">Identity</span>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -247,12 +280,12 @@ export function AccountPage() {
                   <img
                     src={profile.avatarUrl}
                     alt=""
-                    className="h-14 w-14 rounded-full border border-border-subtle object-cover"
+                    className="h-14 w-14 rounded-full border border-border-subtle object-cover ring-2 ring-brand-primary-border ring-offset-2 ring-offset-surface-primary"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <span
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-brand text-lg font-semibold text-text-inverse"
+                    className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-brand text-lg font-semibold text-text-inverse ring-2 ring-brand-primary-border ring-offset-2 ring-offset-surface-primary"
                     aria-hidden="true"
                   >
                     {initial}
@@ -273,16 +306,18 @@ export function AccountPage() {
                 <ReadOnlyField label="Email Address" value={profile.email} />
               </dl>
 
-              <p className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface-secondary p-3 text-body-sm text-text-secondary">
+              <p className="flex items-start gap-2 rounded-lg border border-brand-primary-border bg-brand-primary-soft/50 p-3 text-body-sm text-text-secondary">
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
                 {isGoogle
                   ? 'Profile details are read-only and managed directly through your linked Google Account.'
                   : 'Admin credentials are managed through the server environment and cannot be edited here.'}
               </p>
             </CardContent>
-          </Card>
+            </Card>
+          </StaggerItem>
 
-          <Card>
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <span className="text-label-sm uppercase tracking-wider text-text-muted">Security &amp; Access</span>
               <CardTitle>Session Management</CardTitle>
@@ -306,10 +341,10 @@ export function AccountPage() {
                     <li
                       key={entry.id}
                       className={cn(
-                        'flex items-center gap-3 rounded-xl border p-3.5',
+                        'flex items-center gap-3 rounded-xl border p-3.5 transition-[border-color,background-color] duration-200',
                         entry.current
                           ? 'border-brand-primary-border bg-brand-primary-soft/40'
-                          : 'border-border-subtle bg-surface-app',
+                          : 'border-border-subtle bg-surface-app hover:border-brand-primary-border hover:bg-brand-primary-soft/30',
                       )}
                     >
                       <span
@@ -394,11 +429,13 @@ export function AccountPage() {
                 device stays signed in.
               </p>
             </CardContent>
-          </Card>
-        </div>
+            </Card>
+          </StaggerItem>
+        </m.div>
 
-        <div className="space-y-6">
-          <Card>
+        <m.div variants={staggerContainer(0.07)} className="space-y-6">
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-label-sm uppercase tracking-wider text-text-muted">Object Storage</span>
@@ -447,12 +484,13 @@ export function AccountPage() {
                 <StorageTile
                   icon={Database}
                   label="Converted"
+                  tone="bg-brand-secondary-soft text-brand-secondary"
                   count={storage.outputCount || 0}
                   detail={`${formatBytes(storage.outputBytes)} outputs`}
                 />
               </div>
 
-              <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface-app p-3.5">
+              <div className="flex items-start gap-2.5 rounded-xl border border-brand-primary-border bg-brand-primary-soft/50 p-3.5">
                 <InfinityIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-primary" aria-hidden="true" />
                 <div>
                   <p className="text-label-lg font-semibold text-text-primary">No Auto-Expiry Policy</p>
@@ -463,31 +501,34 @@ export function AccountPage() {
                 </div>
               </div>
             </CardContent>
-          </Card>
+            </Card>
+          </StaggerItem>
 
           {!isAdmin ? (
-            <Card className="border-error-border">
-              <CardHeader className="gap-2">
-                <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-error-text">
-                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                  Danger Zone
-                </span>
-                <CardTitle>Permanent Account Self-Deletion</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-body-md text-text-secondary">
-                  Deleting your account is irreversible. It requires fresh Google re-authentication and
-                  explicit final confirmation, permanently erasing your profile, conversion history, and all
-                  Cloudflare R2 files.
-                </p>
-                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Delete Account
-                </Button>
-              </CardContent>
-            </Card>
+            <StaggerItem variants={fadeUp}>
+              <Card className="border-error-border transition-shadow duration-300 hover:shadow-card-hover">
+                <CardHeader className="gap-2">
+                  <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-error-text">
+                    <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                    Danger Zone
+                  </span>
+                  <CardTitle>Permanent Account Self-Deletion</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-body-md text-text-secondary">
+                    Deleting your account is irreversible. It requires fresh Google re-authentication and
+                    explicit final confirmation, permanently erasing your profile, conversion history, and all
+                    Cloudflare R2 files.
+                  </p>
+                  <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                    <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                    Delete Account
+                  </Button>
+                </CardContent>
+              </Card>
+            </StaggerItem>
           ) : null}
-        </div>
+        </m.div>
       </div>
 
       {!isAdmin ? (
@@ -498,6 +539,6 @@ export function AccountPage() {
           onDeleted={() => navigate('/', { replace: true })}
         />
       ) : null}
-    </section>
+    </m.section>
   );
 }

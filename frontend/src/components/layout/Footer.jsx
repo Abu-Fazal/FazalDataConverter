@@ -20,7 +20,7 @@ const columns = [
     links: [
       { label: 'Home', to: '/' },
       { label: 'Converter', to: '/converter' },
-      { label: 'Conversion History', to: '/history' },
+      { label: 'History', to: '/history' },
       { label: 'About', to: '/about' },
     ],
   },
