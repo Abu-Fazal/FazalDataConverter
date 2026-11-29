@@ -733,11 +733,11 @@ export function ConverterPage() {
           <ShieldCheck className="h-5 w-5 shrink-0 text-success-dot" aria-hidden="true" />
           <p className="flex-1 text-body-sm text-text-secondary">
             Conversion starts only after consent. Read the{' '}
-            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/privacy">
               Privacy Policy
             </a>{' '}
             and{' '}
-            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/terms">
               Terms of Use
             </a>
             .{' '}

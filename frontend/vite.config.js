@@ -18,4 +18,10 @@ export default defineConfig({
       },
     },
   },
+  ssr: {
+    // motion's framer-motion dependency is hoisted to the monorepo root, where
+    // Node cannot resolve react during prerender, and the stale framer-motion@12
+    // copy nests motion-dom@12 under frontend/. Bundle the matching v14 graph.
+    noExternal: ['motion', 'framer-motion', 'motion-dom', 'motion-utils'],
+  },
 });

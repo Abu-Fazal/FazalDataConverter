@@ -12,8 +12,35 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 - **Roadmap:** Phases 0–8 (Figma + SEO + QA) COMPLETE; Phase 9 (P0–P10) NEXT
 - **Completion:** PRD/TRD ≈ **54% weighted** (UI ≈ 90%, backend/prod ≈ 45%); **NOT production-ready** — see audit below
 - **Tests:** 21 files / 195 tests pass; frontend build passes; no real DB/R2 integration yet
-- **Last Updated By:** Qoder (full PRD/TRD audit + Phase 9 plan)
+- **Last Updated By:** Qoder (motion system M0 + navbar, Phase 9 plan)
 - **Last Updated:** 2026-11-29
+
+---
+
+## Motion System (in progress)
+
+User-directed rollout order: **navbar → footer → home hero → each home section → full home → all pages/sections**. Nothing beyond the current step starts without explicit permission.
+
+| Step | Status | Notes |
+|---|---|---|
+| M0 — foundation | DONE | `motion@14.14.0`; `src/motion/` tokens (`DURATION` 150/250/400ms, `EASE [0.22,1,0.36,1]`, `DISTANCE`, `STAGGER 50ms`, `VIEWPORT`), variants, `MotionProvider` (LazyMotion strict + MotionConfig reduced-motion), `Reveal`/`Stagger`; `noscript [data-motion]` fallback in `index.html` |
+| Navbar | DONE (2026-11-29) | Entry reveal, stagger drawer, hover/tap micro-interactions, active-pill crossfade (200ms), 300ms ease-out buttons, sticky header scroll transition, AnimatePresence drawer |
+| Footer | DONE (2026-11-29) | Clip/crop mask reveal on headings + wordmark + copyright, staggered link fade, 200ms hover colour/shift; footer-only content trims (see below) |
+| Home hero | NEXT (awaiting go-ahead) | — |
+
+Navbar behaviour decisions:
+
+- **Support removed permanently** from desktop links, drawer links, and nav hash logic.
+- **Login CTA renders only when logged out** (covers user + admin); hidden on auth.
+- **No Account tab** in desktop nav or drawer; desktop avatar and drawer account card both navigate to `/account` (sign-out lives on the account page; drawer keeps a Sign Out button).
+- **Drawer title is the `fazalDataConverter` wordmark** (no "Navigation").
+- Reference patterns from `sabrstudio.in` navbar applied with project tokens (gradient pill, not black).
+
+Footer content decisions (owner-directed, 2026-11-29): removed "Precision Data Pipeline" subtitle, the System Operational / 99.99% badge, `v2.4` badge, R2 link dot, `100%` badge, "Browser-First Engine", and all bottom-bar links (Privacy / Terms / Security Spec / System Health). Bottom bar is now only the centred copyright. Columns are now Product / Navigation (navbar routes: Home, Converter, History, About) / Legal & Trust; the Platform column was removed. Legal & Trust links to real pages: `/privacy` and `/terms` (new `PrivacyPage`/`TermsPage`, SEO entries + prerender), `/about#trust`, and `/about#data-isolation` (new About section with real isolation content). Convertor consent links now point at `/privacy` and `/terms`. AppShell also resets scroll to top on route change and smooth-scrolls hash targets.
+
+Build impact: JS `252.83 kB gzip` (was 216.66; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
+
+Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live navbar + footer + `/privacy` + `/terms` + `/about#data-isolation` checked on 5173, no console errors.
 
 ---
 

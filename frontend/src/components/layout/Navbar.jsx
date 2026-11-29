@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, m } from 'motion/react';
 import {
   ArrowLeftRight,
   ChevronRight,
   FileCheck2,
-  HelpCircle,
   History,
   Home,
   Info,
@@ -14,19 +14,12 @@ import {
   Menu,
   ShieldCheck,
   User,
-  UserCog,
   X,
 } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.jsx';
 import { authApi } from '@/modules/auth/auth.api.js';
 import { cn } from '@/components/ui/utils.js';
+import { DURATION, EASE } from '@/motion/tokens.js';
+import { drawerItem, staggerContainer } from '@/motion/variants.js';
 
 const primaryLinks = [
   { name: 'Home', href: '/', icon: Home },
@@ -34,21 +27,18 @@ const primaryLinks = [
   { name: 'History', href: '/history', icon: History },
 ];
 
-const secondaryLinks = [
-  { name: 'About', href: '/about', icon: Info },
-  { name: 'Support', href: '/about#support', icon: HelpCircle },
-];
+const secondaryLinks = [{ name: 'About', href: '/about', icon: Info }];
 
 const drawerLinks = [
   { name: 'Home', href: '/', icon: Home },
   { name: 'Data Converter', href: '/converter', icon: ArrowLeftRight },
   { name: 'Conversion History', href: '/history', icon: History },
   { name: 'About & Specs', href: '/about', icon: Info },
-  { name: 'Support & Docs', href: '/about#support', icon: HelpCircle },
 ];
 
 export function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const [user, setUser] = useState(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -94,6 +84,13 @@ export function Navbar() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  useEffect(() => {
+    const handleScroll = () => setIsScrolled(window.scrollY > 8);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
   function closeMenu() {
     setIsMenuOpen(false);
     triggerRef.current?.focus();
@@ -107,30 +104,15 @@ export function Navbar() {
   }
 
   function isActive(href) {
-    const [path, hash] = href.split('#');
-    if (hash) return location.pathname === path && location.hash === `#${hash}`;
-    if (path === '/about') return location.pathname === '/about' && location.hash !== '#support';
-    return path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+    return href === '/' ? location.pathname === '/' : location.pathname.startsWith(href);
   }
 
   const displayName = user?.name || user?.email || 'Account';
   const initial = displayName.charAt(0).toUpperCase();
   const isAdmin = user?.role === 'admin';
   const adminLink = { name: 'Admin Console', href: '/admin', icon: ShieldCheck };
-  const links = user
-    ? [
-        ...primaryLinks,
-        { name: 'Account', href: '/account', icon: UserCog },
-        ...(isAdmin ? [adminLink] : []),
-      ]
-    : primaryLinks;
-  const mobileLinks = user
-    ? [
-        ...drawerLinks,
-        { name: 'Account Settings', href: '/account', icon: UserCog },
-        ...(isAdmin ? [adminLink] : []),
-      ]
-    : drawerLinks;
+  const links = user ? [...primaryLinks, ...(isAdmin ? [adminLink] : [])] : primaryLinks;
+  const mobileLinks = user ? [...drawerLinks, ...(isAdmin ? [adminLink] : [])] : drawerLinks;
 
   const wordmark = (
     <span className="text-base font-bold tracking-tight text-text-primary sm:text-lg">
@@ -141,29 +123,48 @@ export function Navbar() {
 
   const navLinkClass = (active, compact = false) =>
     cn(
-      'flex items-center gap-2 rounded-lg transition-all duration-150',
-      compact ? 'px-3 py-1.5 text-sm font-medium' : 'px-3.5 py-1.5 text-sm font-medium',
+      'relative flex items-center gap-2 rounded-lg transition-colors duration-200',
+      compact ? 'px-3 py-1.5 text-sm' : 'px-3.5 py-1.5 text-sm',
       active
-        ? 'bg-gradient-brand text-text-inverse shadow-sm'
-        : compact
-          ? 'text-text-muted hover:bg-surface-primary/60 hover:text-brand-primary'
-          : 'text-text-secondary hover:bg-surface-primary/80 hover:text-brand-primary',
+        ? 'font-semibold text-text-inverse'
+        : 'font-medium text-text-secondary hover:text-brand-primary',
     );
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border-subtle bg-surface-primary/95 shadow-sm backdrop-blur-md">
+    <m.header
+      data-motion
+      initial={{ opacity: 0, y: -16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: DURATION.slow, ease: EASE }}
+      className={cn(
+        'sticky top-0 z-50 border-b backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-200',
+        isScrolled
+          ? 'border-border-subtle bg-surface-primary/95 shadow-sm'
+          : 'border-transparent bg-surface-primary/80',
+      )}
+    >
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-        <Link to="/" className="flex shrink-0 items-center gap-3" aria-label="FazalDataConverter home">
-          <span
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-brand text-text-inverse shadow-sm"
-            aria-hidden="true"
-          >
-            <FileCheck2 size={20} />
-          </span>
-          {wordmark}
-        </Link>
+        <m.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: DURATION.base, ease: EASE, delay: 0.08 }}
+          className="flex shrink-0"
+        >
+          <Link to="/" className="flex shrink-0 items-center gap-3" aria-label="FazalDataConverter home">
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-brand text-text-inverse shadow-sm"
+              aria-hidden="true"
+            >
+              <FileCheck2 size={20} />
+            </span>
+            {wordmark}
+          </Link>
+        </m.div>
 
-        <nav
+        <m.nav
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: DURATION.base, ease: EASE, delay: 0.12 }}
           className="hidden items-center gap-1.5 rounded-xl border border-border-subtle bg-surface-app p-1 xl:flex"
           aria-label="Main navigation"
         >
@@ -171,22 +172,33 @@ export function Navbar() {
             const active = isActive(link.href);
             const Icon = link.icon;
             return (
-              <Link
+              <m.div
                 key={link.name}
-                to={link.href}
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  navLinkClass(active),
-                  (link.name === 'Account' || link.name === 'Admin Console') && 'hidden 2xl:flex',
-                )}
+                className="inline-flex"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ duration: DURATION.fast, ease: EASE }}
               >
-                <Icon
-                  size={16}
-                  aria-hidden="true"
-                  className={active ? 'text-white/80' : 'text-text-muted'}
-                />
-                {link.name}
-              </Link>
+                <Link
+                  to={link.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={navLinkClass(active)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute inset-0 rounded-lg bg-gradient-brand shadow-sm transition-opacity duration-200',
+                      active ? 'opacity-100' : 'opacity-0',
+                    )}
+                  />
+                  <Icon
+                    size={16}
+                    aria-hidden="true"
+                    className={cn('relative', active ? 'text-white/80' : 'text-text-muted')}
+                  />
+                  <span className="relative">{link.name}</span>
+                </Link>
+              </m.div>
             );
           })}
           <span className="mx-0.5 h-3.5 w-px bg-border-strong" aria-hidden="true" />
@@ -194,234 +206,297 @@ export function Navbar() {
             const active = isActive(link.href);
             const Icon = link.icon;
             return (
-              <Link
+              <m.div
                 key={link.name}
-                to={link.href}
-                aria-current={active ? 'page' : undefined}
-                className={navLinkClass(active, true)}
+                className="inline-flex"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ duration: DURATION.fast, ease: EASE }}
               >
-                <Icon
-                  size={16}
-                  aria-hidden="true"
-                  className={active ? 'text-white/80' : 'text-text-muted'}
-                />
-                {link.name}
-              </Link>
+                <Link
+                  to={link.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={navLinkClass(active, true)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute inset-0 rounded-lg bg-gradient-brand shadow-sm transition-opacity duration-200',
+                      active ? 'opacity-100' : 'opacity-0',
+                    )}
+                  />
+                  <Icon
+                    size={16}
+                    aria-hidden="true"
+                    className={cn('relative', active ? 'text-white/80' : 'text-text-muted')}
+                  />
+                  <span className="relative">{link.name}</span>
+                </Link>
+              </m.div>
             );
           })}
-        </nav>
+        </m.nav>
 
         <div className="flex items-center gap-2 sm:gap-2.5">
-          <Link
-            to="/login"
-            className="hidden h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary px-4 text-sm font-semibold text-text-primary shadow-sm transition-all hover:border-border-hover hover:bg-surface-secondary hover:text-brand-primary xl:inline-flex"
+          {user ? null : (
+            <m.div
+              className="hidden xl:inline-flex"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.97 }}
+              transition={{ duration: DURATION.fast, ease: EASE }}
+            >
+              <Link
+                to="/login"
+                className="group inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary px-4 text-sm font-semibold text-text-primary shadow-sm transition-[background-color,border-color,color] duration-300 ease-out hover:border-border-hover hover:bg-surface-secondary hover:text-brand-primary"
+              >
+                <LogIn
+                  size={16}
+                  className="mr-2 text-text-muted transition-colors duration-200 group-hover:text-brand-primary"
+                  aria-hidden="true"
+                />
+                Login
+              </Link>
+            </m.div>
+          )}
+          <m.div
+            className="hidden xl:inline-flex"
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.97 }}
+            transition={{ duration: DURATION.fast, ease: EASE }}
           >
-            <LogIn size={16} className="mr-2 text-text-muted" aria-hidden="true" />
-            Login
-          </Link>
-          <Link
-            to="/converter"
-            className="hidden h-10 items-center justify-center rounded-xl bg-gradient-brand px-4 text-sm font-semibold text-text-inverse shadow-sm transition-all duration-200 hover:bg-gradient-brand-hover hover:shadow-md active:scale-[0.98] xl:inline-flex"
-          >
-            Get Started
-          </Link>
+            <Link
+              to="/converter"
+              className="inline-flex h-10 items-center justify-center rounded-xl bg-gradient-brand px-4 text-sm font-semibold text-text-inverse shadow-sm transition-[box-shadow,filter] duration-300 ease-out hover:shadow-md hover:brightness-105"
+            >
+              Get Started
+            </Link>
+          </m.div>
           <span className="hidden h-6 w-px bg-border-subtle xl:block" aria-hidden="true" />
 
           <div className="hidden xl:block">
           {user ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Open account menu for ${displayName}`}
-                  className="group flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary shadow-sm transition-all hover:border-brand-primary-border hover:bg-surface-app focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
-                >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-primary-surface bg-brand-primary-soft text-xs font-semibold text-brand-primary transition-colors group-hover:bg-brand-primary-surface">
-                    {initial}
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" sideOffset={8} className="w-56">
-                <DropdownMenuLabel>
-                  <span className="block truncate text-sm font-semibold text-text-primary">
-                    {displayName}
-                  </span>
-                  {user.email ? (
-                    <span className="block truncate text-xs font-normal text-text-muted">
-                      {user.email}
-                    </span>
-                  ) : null}
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {isAdmin ? (
-                  <>
-                    <DropdownMenuItem onSelect={() => navigate('/admin')}>
-                      <ShieldCheck size={16} aria-hidden="true" />
-                      Admin console
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                ) : null}
-                <DropdownMenuItem onSelect={() => navigate('/account')}>
-                  <UserCog size={16} aria-hidden="true" />
-                  Account settings
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem danger onSelect={handleSignOut}>
-                  <LogOut size={16} aria-hidden="true" />
-                  Sign out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <Link
-              to="/login"
-              aria-label="Login to your account"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-brand-primary shadow-sm transition-all hover:border-brand-primary-border hover:bg-surface-app"
+            <m.div
+              className="inline-flex"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.95 }}
+              transition={{ duration: DURATION.fast, ease: EASE }}
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-primary-surface bg-brand-primary-soft">
-                <User size={16} aria-hidden="true" />
-              </span>
-            </Link>
+              <Link
+                to="/account"
+                aria-label={`Open account settings for ${displayName}`}
+                className="group flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary shadow-sm transition-[background-color,border-color] duration-200 hover:border-brand-primary-border hover:bg-surface-app"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-primary-surface bg-brand-primary-soft text-xs font-semibold text-brand-primary transition-colors duration-200 group-hover:bg-brand-primary-surface">
+                  {initial}
+                </span>
+              </Link>
+            </m.div>
+          ) : (
+            <m.div
+              className="inline-flex"
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.95 }}
+              transition={{ duration: DURATION.fast, ease: EASE }}
+            >
+              <Link
+                to="/login"
+                aria-label="Login to your account"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-brand-primary shadow-sm transition-[background-color,border-color] duration-200 hover:border-brand-primary-border hover:bg-surface-app"
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-primary-surface bg-brand-primary-soft">
+                  <User size={16} aria-hidden="true" />
+                </span>
+              </Link>
+            </m.div>
           )}
           </div>
 
-          <button
+          <m.button
             ref={triggerRef}
             type="button"
             aria-label={isMenuOpen ? 'Close main menu' : 'Open main menu'}
             aria-expanded={isMenuOpen}
             aria-controls="mobile-menu"
             onClick={() => (isMenuOpen ? closeMenu() : setIsMenuOpen(true))}
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-brand-primary-surface bg-brand-primary-soft text-brand-primary shadow-sm transition-colors hover:bg-brand-primary hover:text-text-inverse active:scale-95 xl:hidden"
+            whileTap={{ scale: 0.94 }}
+            transition={{ duration: DURATION.fast, ease: EASE }}
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-brand-primary-surface bg-brand-primary-soft text-brand-primary shadow-sm transition-colors duration-200 hover:bg-brand-primary hover:text-text-inverse xl:hidden"
           >
             {isMenuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
-          </button>
+          </m.button>
         </div>
       </div>
 
-      {isMenuOpen
+      {typeof document !== 'undefined'
         ? createPortal(
-            <div className="fixed inset-0 z-[60] xl:hidden">
-              <div
-                className="absolute inset-0 bg-text-primary/40 backdrop-blur-sm animate-overlay-show"
-                onClick={closeMenu}
-                aria-hidden="true"
-              />
-              <aside
-                id="mobile-menu"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Main navigation"
-                className="absolute right-0 top-0 flex h-full w-[340px] max-w-[90vw] flex-col bg-surface-primary p-5 shadow-dialog animate-drawer-show"
-              >
-                <div className="flex items-center justify-between border-b border-border-subtle pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-brand text-text-inverse shadow-sm"
-                      aria-hidden="true"
-                    >
-                      <FileCheck2 size={16} />
-                    </span>
-                    <span className="text-sm font-bold tracking-tight text-text-primary">
-                      Navigation
-                    </span>
-                  </div>
-                  <button
-                    ref={closeButtonRef}
-                    type="button"
+            <AnimatePresence>
+              {isMenuOpen ? (
+                <m.div
+                  key="mobile-menu"
+                  className="fixed inset-0 z-[60] xl:hidden"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: DURATION.fast, ease: EASE }}
+                >
+                  <div
+                    className="absolute inset-0 bg-text-primary/40 backdrop-blur-sm"
                     onClick={closeMenu}
-                    aria-label="Close main menu"
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle text-text-muted transition-colors hover:bg-surface-secondary hover:text-text-primary"
+                    aria-hidden="true"
+                  />
+                  <m.aside
+                    id="mobile-menu"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Main navigation"
+                    className="absolute right-0 top-0 flex h-full w-[340px] max-w-[90vw] flex-col bg-surface-primary p-5 shadow-dialog"
+                    initial={{ x: '100%' }}
+                    animate={{ x: 0 }}
+                    exit={{ x: '100%' }}
+                    transition={{ duration: DURATION.base, ease: EASE }}
                   >
-                    <X size={16} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <nav className="mt-4 flex-1 space-y-1.5 overflow-y-auto" aria-label="Mobile navigation">
-                  {mobileLinks.map((link) => {
-                    const active = isActive(link.href);
-                    const Icon = link.icon;
-                    return (
-                      <Link
-                        key={link.name}
-                        to={link.href}
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => setIsMenuOpen(false)}
-                        className={cn(
-                          'flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-colors',
-                          active
-                            ? 'bg-gradient-brand font-semibold text-text-inverse shadow-sm'
-                            : 'font-medium text-text-secondary hover:bg-surface-app hover:text-brand-primary',
-                        )}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Icon
-                            size={16}
-                            aria-hidden="true"
-                            className={active ? 'text-white/80' : 'text-text-muted'}
-                          />
-                          {link.name}
+                    <div className="flex items-center justify-between border-b border-border-subtle pb-4">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-brand text-text-inverse shadow-sm"
+                          aria-hidden="true"
+                        >
+                          <FileCheck2 size={16} />
                         </span>
-                        {active ? null : (
-                          <ChevronRight size={16} className="text-text-muted" aria-hidden="true" />
-                        )}
-                      </Link>
-                    );
-                  })}
-                </nav>
-
-                <div className="mt-4 space-y-2.5 border-t border-border-subtle pt-4">
-                  <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-2.5">
-                    <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-primary-surface bg-brand-primary-soft font-semibold text-brand-primary"
-                      aria-hidden="true"
-                    >
-                      {user ? initial : <User size={16} />}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-text-primary">
-                        {user ? displayName : 'Personal Account'}
-                      </p>
-                      <p className="truncate text-[11px] text-text-muted">
-                        {user?.email || 'Login to save conversions'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {user ? (
-                      <button
+                        <span className="text-sm font-bold tracking-tight text-text-primary">
+                          fazal
+                          <span className="bg-gradient-brand bg-clip-text text-transparent">
+                            DataConverter
+                          </span>
+                        </span>
+                      </div>
+                      <m.button
+                        ref={closeButtonRef}
                         type="button"
-                        onClick={handleSignOut}
-                        className="inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-xs font-semibold text-text-primary shadow-sm transition-colors hover:bg-surface-secondary hover:text-brand-primary"
+                        onClick={closeMenu}
+                        aria-label="Close main menu"
+                        whileTap={{ scale: 0.94 }}
+                        transition={{ duration: DURATION.fast, ease: EASE }}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle text-text-muted transition-colors hover:bg-surface-secondary hover:text-text-primary"
                       >
-                        <LogOut size={14} className="mr-1.5 text-text-muted" aria-hidden="true" />
-                        Sign Out
-                      </button>
-                    ) : (
-                      <Link
-                        to="/login"
-                        onClick={() => setIsMenuOpen(false)}
-                        className="inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-xs font-semibold text-text-primary shadow-sm transition-colors hover:bg-surface-secondary hover:text-brand-primary"
-                      >
-                        <LogIn size={14} className="mr-1.5 text-text-muted" aria-hidden="true" />
-                        Login
-                      </Link>
-                    )}
-                    <Link
-                      to="/converter"
-                      onClick={() => setIsMenuOpen(false)}
-                      className="inline-flex h-10 items-center justify-center rounded-xl bg-gradient-brand text-xs font-semibold text-text-inverse shadow-sm transition-colors hover:bg-gradient-brand-hover"
+                        <X size={16} aria-hidden="true" />
+                      </m.button>
+                    </div>
+
+                    <m.nav
+                      className="mt-4 flex-1 space-y-1.5 overflow-y-auto"
+                      aria-label="Mobile navigation"
+                      initial="hidden"
+                      animate="visible"
+                      variants={staggerContainer(0.04, 0.1)}
                     >
-                      Get Started
-                    </Link>
-                  </div>
-                </div>
-              </aside>
-            </div>,
+                      {mobileLinks.map((link) => {
+                        const active = isActive(link.href);
+                        const Icon = link.icon;
+                        return (
+                          <m.div key={link.name} variants={drawerItem}>
+                            <Link
+                              to={link.href}
+                              aria-current={active ? 'page' : undefined}
+                              onClick={() => setIsMenuOpen(false)}
+                              className={cn(
+                                'group flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm transition-colors duration-200',
+                                active
+                                  ? 'bg-gradient-brand font-semibold text-text-inverse shadow-sm'
+                                  : 'font-medium text-text-secondary hover:bg-surface-app hover:text-brand-primary',
+                              )}
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <Icon
+                                  size={16}
+                                  aria-hidden="true"
+                                  className={active ? 'text-white/80' : 'text-text-muted'}
+                                />
+                                {link.name}
+                              </span>
+                              {active ? null : (
+                                <ChevronRight
+                                  size={16}
+                                  className="text-text-muted transition-transform duration-200 group-hover:translate-x-0.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </Link>
+                          </m.div>
+                        );
+                      })}
+                    </m.nav>
+
+                    <m.div
+                      className="mt-4 space-y-2.5 border-t border-border-subtle pt-4"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: DURATION.base, ease: EASE, delay: 0.2 }}
+                    >
+                      <Link
+                        to={user ? '/account' : '/login'}
+                        onClick={() => setIsMenuOpen(false)}
+                        aria-label={
+                          user ? `Open account settings for ${displayName}` : 'Login to your account'
+                        }
+                        className="group flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-2.5 transition-colors duration-200 hover:border-brand-primary-border hover:bg-surface-secondary"
+                      >
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-primary-surface bg-brand-primary-soft font-semibold text-brand-primary"
+                          aria-hidden="true"
+                        >
+                          {user ? initial : <User size={16} />}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-text-primary">
+                            {user ? displayName : 'Personal Account'}
+                          </p>
+                          <p className="truncate text-[11px] text-text-muted">
+                            {user?.email || 'Login to save conversions'}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          size={16}
+                          aria-hidden="true"
+                          className="shrink-0 text-text-muted transition-transform duration-200 group-hover:translate-x-0.5"
+                        />
+                      </Link>
+                      <div className="grid grid-cols-2 gap-2">
+                        {user ? (
+                          <button
+                            type="button"
+                            onClick={handleSignOut}
+                            className="inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-xs font-semibold text-text-primary shadow-sm transition-[background-color,border-color,color,transform] duration-300 ease-out hover:bg-surface-secondary hover:text-brand-primary active:scale-[0.98] active:duration-150"
+                          >
+                            <LogOut size={14} className="mr-1.5 text-text-muted" aria-hidden="true" />
+                            Sign Out
+                          </button>
+                        ) : (
+                          <Link
+                            to="/login"
+                            onClick={() => setIsMenuOpen(false)}
+                            className="inline-flex h-10 items-center justify-center rounded-xl border border-border-subtle bg-surface-primary text-xs font-semibold text-text-primary shadow-sm transition-[background-color,border-color,color,transform] duration-300 ease-out hover:bg-surface-secondary hover:text-brand-primary active:scale-[0.98] active:duration-150"
+                          >
+                            <LogIn size={14} className="mr-1.5 text-text-muted" aria-hidden="true" />
+                            Login
+                          </Link>
+                        )}
+                        <Link
+                          to="/converter"
+                          onClick={() => setIsMenuOpen(false)}
+                          className="inline-flex h-10 items-center justify-center rounded-xl bg-gradient-brand text-xs font-semibold text-text-inverse shadow-sm transition-[box-shadow,filter,transform] duration-300 ease-out hover:shadow-md hover:brightness-105 active:scale-[0.98] active:duration-150"
+                        >
+                          Get Started
+                        </Link>
+                      </div>
+                    </m.div>
+                  </m.aside>
+                </m.div>
+              ) : null}
+            </AnimatePresence>,
             document.body,
           )
         : null}
-    </header>
+    </m.header>
   );
 }

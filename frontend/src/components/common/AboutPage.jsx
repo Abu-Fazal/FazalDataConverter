@@ -40,6 +40,14 @@ const trustPoints = [
   'Deleted files and converted outputs are permanently removed from active storage.',
 ];
 
+const isolationPoints = [
+  'Guest conversions belong to a temporary guest session, not to a permanent profile, and their processing files are cleaned up automatically.',
+  'A registered user can read, download, edit, or delete only their own originals, outputs, and history.',
+  'Ownership checks run on the server for every read, download, update, and delete request, so a request for another account’s data is denied.',
+  'Administrators can review conversion metadata but cannot open original files or converted content.',
+  'Deleting a file removes it from active storage; its history metadata remains, but the download option is removed.',
+];
+
 export function AboutPage() {
   return (
     <div className="mx-auto max-w-3xl">
@@ -123,6 +131,33 @@ export function AboutPage() {
         </h2>
         <ul className="mt-3 space-y-2.5">
           {trustPoints.map((point) => (
+            <li key={point} className="flex items-start gap-2.5 text-body-md text-text-secondary">
+              <ShieldCheck
+                size={18}
+                className="mt-0.5 shrink-0 text-success-text"
+                aria-hidden="true"
+              />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section
+        id="data-isolation"
+        aria-labelledby="data-isolation-heading"
+        className="mt-12 scroll-mt-24 rounded-xl border border-border-subtle bg-surface-primary p-6 shadow-card"
+      >
+        <h2 id="data-isolation-heading" className="text-headline-md text-text-primary">
+          Data isolation
+        </h2>
+        <p className="mt-2 text-body-md leading-relaxed text-text-secondary">
+          Every uploaded file, converted output, and history record is attached to the session or
+          account that created it. Access is enforced on the server for every request, so data never
+          crosses between users.
+        </p>
+        <ul className="mt-3 space-y-2.5">
+          {isolationPoints.map((point) => (
             <li key={point} className="flex items-start gap-2.5 text-body-md text-text-secondary">
               <ShieldCheck
                 size={18}

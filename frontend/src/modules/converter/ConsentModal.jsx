@@ -62,11 +62,11 @@ export function ConsentModal({ open, onOpenChange, onAccept }) {
 
         <p className="text-body-sm text-text-secondary">
           Read the{' '}
-          <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+          <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/privacy">
             Privacy Policy
           </a>{' '}
           and{' '}
-          <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+          <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/terms">
             Terms of Use
           </a>
           . Consent is recorded for this session and re-requested when the policy version changes.
