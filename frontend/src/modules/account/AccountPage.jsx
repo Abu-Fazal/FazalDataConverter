@@ -13,6 +13,8 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
+  Smartphone,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -22,12 +24,30 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.jsx';
 import { Progress } from '@/components/ui/progress.jsx';
 import { Skeleton } from '@/components/ui/skeleton.jsx';
+import { cn } from '@/components/ui/utils.js';
 import { DeleteAccountDialog } from '@/modules/account/DeleteAccountDialog.jsx';
 import { authApi } from '@/modules/auth/auth.api.js';
 import { accountApi } from '@/modules/account/account.api.js';
 import { formatBytes } from '@/modules/history/history.format.js';
 
 const GIB = 1024 * 1024 * 1024;
+
+function isMobileDevice(device = '') {
+  return /Android|iOS|iPhone|iPad/i.test(device);
+}
+
+function formatLastActive(value) {
+  if (!value) return 'Unknown';
+  const diff = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return 'Just now';
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
 
 function ReadOnlyField({ label, value }) {
   return (
@@ -63,6 +83,8 @@ export function AccountPage() {
   const [error, setError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [revokingSid, setRevokingSid] = useState('');
+  const [revokingOthers, setRevokingOthers] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -85,6 +107,32 @@ export function AccountPage() {
     await authApi.logout();
     toast.success('Signed out of this device');
     navigate('/');
+  }
+
+  async function handleRevokeSession(sid) {
+    setRevokingSid(sid);
+    try {
+      await accountApi.revokeSession(sid);
+      toast.success('Device session revoked');
+      await load();
+    } catch (revokeError) {
+      toast.error(revokeError.message || 'Could not revoke this device session.');
+    } finally {
+      setRevokingSid('');
+    }
+  }
+
+  async function handleRevokeOthers() {
+    setRevokingOthers(true);
+    try {
+      const response = await accountApi.revokeOtherSessions();
+      toast.success(response?.message || 'Other device sessions revoked');
+      await load();
+    } catch (revokeError) {
+      toast.error(revokeError.message || 'Could not revoke the other device sessions.');
+    } finally {
+      setRevokingOthers(false);
+    }
   }
 
   if (loading) {
@@ -134,6 +182,18 @@ export function AccountPage() {
   }
 
   const { profile, session, storage } = account;
+  const sessions = Array.isArray(account.sessions) && account.sessions.length > 0
+    ? account.sessions
+    : [
+        {
+          id: session.id || 'current',
+          shortId: session.id || 'current',
+          device: session.device || 'Current browser',
+          current: true,
+          lastSeenAt: session.authenticatedAt,
+        },
+      ];
+  const otherSessions = sessions.filter((entry) => !entry.current);
   const isAdmin = profile.role === 'admin';
   const isGoogle = profile.provider === 'google';
   const quota = storage.quotaBytes || GIB;
@@ -228,41 +288,110 @@ export function AccountPage() {
               <CardTitle>Session Management</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-3.5">
-                <span
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-primary-border bg-brand-primary-soft text-brand-primary"
-                  aria-hidden="true"
-                >
-                  <Monitor className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-label-lg font-semibold text-text-primary">
-                    <span className="truncate">{session.device || 'Current browser'}</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-label-sm font-medium text-success-text">
-                      <span className="h-1.5 w-1.5 rounded-full bg-success-dot" aria-hidden="true" />
-                      Active Now
-                    </span>
-                  </p>
-                  <p className="mt-0.5 truncate text-body-sm text-text-secondary">
-                    Session ID: fdc_{session.id || 'transient'} • Authenticated via{' '}
-                    {isGoogle ? 'Google OAuth' : 'admin credentials'}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-body-sm text-text-secondary">
+                  {sessions.length} active device session{sessions.length === 1 ? '' : 's'} on your account.
+                </p>
+                <Badge variant="neutral">
+                  {sessions.length} Device{sessions.length === 1 ? '' : 's'}
+                </Badge>
               </div>
 
-              <Button variant="outline" onClick={handleSignOut} disabled={signingOut}>
-                {signingOut ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
-                )}
-                Sign Out of Current Device
-              </Button>
+              <ul className="space-y-2.5">
+                {sessions.map((entry) => {
+                  const DeviceIcon = isMobileDevice(entry.device) ? Smartphone : Monitor;
+                  const revoking = revokingSid === entry.id;
+
+                  return (
+                    <li
+                      key={entry.id}
+                      className={cn(
+                        'flex items-center gap-3 rounded-xl border p-3.5',
+                        entry.current
+                          ? 'border-brand-primary-border bg-brand-primary-soft/40'
+                          : 'border-border-subtle bg-surface-app',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
+                          entry.current
+                            ? 'border-brand-primary-border bg-brand-primary-soft text-brand-primary'
+                            : 'border-border-subtle bg-surface-primary text-text-secondary',
+                        )}
+                        aria-hidden="true"
+                      >
+                        <DeviceIcon className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-center gap-2 text-label-lg font-semibold text-text-primary">
+                          <span className="truncate">{entry.device}</span>
+                          {entry.current ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-label-sm font-medium text-success-text">
+                              <span className="h-1.5 w-1.5 rounded-full bg-success-dot" aria-hidden="true" />
+                              Active Now
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-surface-secondary px-2 py-0.5 text-label-sm font-medium text-text-secondary">
+                              Other Device
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 truncate text-body-sm text-text-secondary">
+                          Session fdc_{entry.shortId || 'transient'} •{' '}
+                          {entry.current
+                            ? `Authenticated via ${isGoogle ? 'Google OAuth' : 'admin credentials'}`
+                            : `Last active ${formatLastActive(entry.lastSeenAt)}`}
+                        </p>
+                      </div>
+                      {!entry.current ? (
+                        <Button
+                          variant="outline"
+                          size="small"
+                          onClick={() => handleRevokeSession(entry.id)}
+                          disabled={revoking || revokingOthers}
+                          aria-label={`Revoke session on ${entry.device}`}
+                        >
+                          {revoking ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+                          )}
+                          Revoke
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={handleSignOut} disabled={signingOut}>
+                  {signingOut ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Sign Out of Current Device
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleRevokeOthers}
+                  disabled={revokingOthers || Boolean(revokingSid) || otherSessions.length === 0}
+                >
+                  {revokingOthers ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ShieldOff className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Sign Out All Other Devices
+                </Button>
+              </div>
 
               <p className="flex items-start gap-2 text-label-sm leading-5 text-text-muted">
                 <Shield className="mt-0.5 h-4 w-4 shrink-0 text-brand-secondary" aria-hidden="true" />
-                Signing out here only ends the session on this browser. Other active device sessions remain
-                unaffected.
+                Each browser keeps its own session. Revoke any device you no longer recognise; the current
+                device stays signed in.
               </p>
             </CardContent>
           </Card>

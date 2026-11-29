@@ -8,6 +8,12 @@ import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault, DEFAULT_QUOTA_BYTES } from '../storage/storage.service.js';
 import { User } from '../auth/user.model.js';
 import { ConversionJob } from '../converter/conversion.model.js';
+import { describeDevice } from '../auth/auth.utils.js';
+import {
+  listUserSessions,
+  revokeOtherSessions,
+  revokeSession,
+} from '../auth/auth.service.js';
 import { logger } from '../../core/logger/logger.service.js';
 
 const router = express.Router();
@@ -16,30 +22,6 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const REAUTH_WINDOW_MS = 5 * 60 * 1000;
 const CONFIRMATION_PHRASE = 'DELETE MY ACCOUNT PERMANENTLY';
 const HISTORY_LIMIT = 10;
-
-function describeDevice(userAgent = '') {
-  const browser = /Edg\//.test(userAgent)
-    ? 'Edge'
-    : /Chrome\//.test(userAgent)
-      ? 'Chrome'
-      : /Firefox\//.test(userAgent)
-        ? 'Firefox'
-        : /Safari\//.test(userAgent)
-          ? 'Safari'
-          : 'Browser';
-  const os = /Windows/.test(userAgent)
-    ? 'Windows'
-    : /Mac OS X/.test(userAgent)
-      ? 'macOS'
-      : /Android/.test(userAgent)
-        ? 'Android'
-        : /iPhone|iPad/.test(userAgent)
-          ? 'iOS'
-          : /Linux/.test(userAgent)
-            ? 'Linux'
-            : 'Device';
-  return `${browser} on ${os}`;
-}
 
 async function findDbUser(userId) {
   if (mongoose.connection.readyState !== 1 || !mongoose.isValidObjectId(userId)) return null;
@@ -61,6 +43,7 @@ router.get('/', requireAuth, async (req, res) => {
   const jobs = jobManager.listJobs(req.userId);
   const storage = fileVault.statsForOwner(req.userId);
   const completed = jobs.filter((job) => job.status === 'completed').length;
+  const sessions = await listUserSessions(req);
 
   res.status(200).json({
     success: true,
@@ -79,6 +62,7 @@ router.get('/', requireAuth, async (req, res) => {
       authenticatedAt: req.session.authenticatedAt || null,
       reauthenticatedAt: req.session.reauthenticatedAt || null,
     },
+    sessions,
     storage: {
       ...storage,
       quotaBytes: DEFAULT_QUOTA_BYTES,
@@ -87,6 +71,76 @@ router.get('/', requireAuth, async (req, res) => {
       completedCount: completed,
     },
   });
+});
+
+/**
+ * GET /api/account/sessions
+ * Every active device session owned by the signed-in user (PRD §3.7).
+ */
+router.get('/sessions', requireAuth, async (req, res) => {
+  const sessions = await listUserSessions(req);
+  res.status(200).json({
+    success: true,
+    sessions,
+    currentSessionId: req.sessionID,
+    total: sessions.length,
+  });
+});
+
+/**
+ * DELETE /api/account/sessions/:sid
+ * Revokes a single other-device session. The current session must be ended
+ * through POST /api/auth/logout instead.
+ */
+router.delete('/sessions/:sid', requireAuth, async (req, res) => {
+  const sid = String(req.params.sid || '').trim();
+
+  if (sid.length < 8 || sid.length > 256) {
+    return res.status(400).json({ error: 'INVALID_SESSION_ID', message: 'A valid session ID is required.' });
+  }
+
+  try {
+    await revokeSession(req, sid);
+    return res.status(200).json({ success: true, message: 'Device session revoked.' });
+  } catch (error) {
+    if (error.code === 'CANNOT_REVOKE_CURRENT') {
+      return res.status(400).json({
+        error: 'CANNOT_REVOKE_CURRENT',
+        message: 'Use sign out to end the current session.',
+      });
+    }
+    if (error.code === 'SESSION_NOT_FOUND') {
+      return res.status(404).json({ error: 'SESSION_NOT_FOUND', message: 'Session not found.' });
+    }
+    logger.error('Session revocation failed', { error: error.message });
+    return res.status(500).json({
+      error: 'REVOKE_FAILED',
+      message: 'The device session could not be revoked. Please retry.',
+    });
+  }
+});
+
+/**
+ * POST /api/account/sessions/revoke-others
+ * Signs out every device session except the current one.
+ */
+router.post('/sessions/revoke-others', requireAuth, async (req, res) => {
+  try {
+    const { revoked } = await revokeOtherSessions(req);
+    return res.status(200).json({
+      success: true,
+      revoked,
+      message: revoked > 0
+        ? `${revoked} other device session${revoked === 1 ? '' : 's'} revoked.`
+        : 'No other device sessions were active.',
+    });
+  } catch (error) {
+    logger.error('Bulk session revocation failed', { error: error.message });
+    return res.status(500).json({
+      error: 'REVOKE_FAILED',
+      message: 'Other device sessions could not be revoked. Please retry.',
+    });
+  }
 });
 
 /**
@@ -213,6 +267,13 @@ router.delete('/', requireAuth, async (req, res) => {
   }
 
   logger.info('Registered user self-deleted account', { userId });
+
+  // Other devices must not keep a usable session for a deleted account.
+  try {
+    await revokeOtherSessions(req);
+  } catch (error) {
+    logger.warn('Could not revoke other sessions during account deletion', { error: error.message });
+  }
 
   req.session.destroy((error) => {
     if (error) {
