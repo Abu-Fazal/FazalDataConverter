@@ -4,23 +4,56 @@ import { API_BASE } from '@/config/frontend.config.js';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 const isMockAuth = !GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.includes('your_google_client_id');
 
+const RETURN_TO_KEY = 'fdc-auth-return';
+
+/**
+ * Starts the server-side Google OAuth redirect flow. The backend exchanges the
+ * authorization code and sends the browser back to /login?auth=success.
+ */
+function startGoogleRedirect(returnTo = '/converter') {
+  window.sessionStorage.setItem(RETURN_TO_KEY, returnTo);
+  const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
+  window.location.href = `${API_BASE}/auth/google${query}`;
+}
+
 /**
  * Auth API service.
- * Dev mode uses the backend's simulated Google flow so a real session cookie exists.
- * Real Google Identity Services wiring lands in Phase 5.
+ * Development uses the backend's simulated Google flow so a real session
+ * cookie exists. Production uses the OAuth 2.0 redirect flow above.
  */
 export const authApi = {
-  googleLogin: async () => {
+  googleLogin: async (returnTo = '/converter') => {
     if (!isMockAuth) {
-      window.location.href = `${API_BASE}/auth/google`;
+      startGoogleRedirect(returnTo);
+      return { success: false, redirecting: true };
+    }
+
+    try {
+      const res = await post('/auth/google', { credential: 'dev-mock-credential' });
+      if (res?.success && res.user) {
+        window.sessionStorage.setItem('fdc-user', JSON.stringify(res.user));
+        return { success: true, user: res.user };
+      }
       return { success: false };
+    } catch (error) {
+      // Backend configured with real Google credentials while this build was
+      // not: switch to the redirect flow instead of failing the sign-in.
+      if (error?.status === 401 || error?.status === 503) {
+        startGoogleRedirect(returnTo);
+        return { success: false, redirecting: true };
+      }
+      throw error;
     }
-    const res = await post('/auth/google', { credential: 'dev-mock-credential' });
-    if (res?.success && res.user) {
-      window.sessionStorage.setItem('fdc-user', JSON.stringify(res.user));
-      return { success: true, user: res.user };
-    }
-    return { success: false };
+  },
+
+  getStoredReturnTo: (fallback = '/converter') => {
+    const stored = window.sessionStorage.getItem(RETURN_TO_KEY);
+    if (!stored || !stored.startsWith('/') || stored.startsWith('//')) return fallback;
+    return stored;
+  },
+
+  clearStoredReturnTo: () => {
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
   },
 
   adminLogin: async (email, password) => {

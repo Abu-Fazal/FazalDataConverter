@@ -96,6 +96,56 @@ const ROUTES = {
       ],
     },
   },
+  '/privacy': {
+    title: 'Privacy Policy — Files, Accounts & Retention | FazalDataConverter',
+    description:
+      'How FazalDataConverter processes, isolates, stores, and deletes uploaded files, converted outputs, account data, consent records, and security logs.',
+    robots: 'index, follow, max-image-preview:large',
+    ogType: 'article',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        organization,
+        {
+          '@type': 'WebPage',
+          '@id': `${SITE_URL}/privacy#page`,
+          url: `${SITE_URL}/privacy`,
+          name: 'Privacy Policy',
+          description:
+            'Data processing, file retention, deletion, and isolation rules for FazalDataConverter.',
+          isPartOf: { '@id': websiteId },
+          about: { '@id': organizationId },
+          inLanguage: 'en',
+        },
+        breadcrumbFor('/privacy', 'Privacy Policy'),
+      ],
+    },
+  },
+  '/terms': {
+    title: 'Terms & Conditions — Service Rules | FazalDataConverter',
+    description:
+      'The rules for using FazalDataConverter: supported formats, file limits, account responsibilities, acceptable use, content ownership, and data-only processing.',
+    robots: 'index, follow, max-image-preview:large',
+    ogType: 'article',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        organization,
+        {
+          '@type': 'WebPage',
+          '@id': `${SITE_URL}/terms#page`,
+          url: `${SITE_URL}/terms`,
+          name: 'Terms & Conditions',
+          description:
+            'Terms of use, acceptable use, content ownership, and service rules for FazalDataConverter.',
+          isPartOf: { '@id': websiteId },
+          about: { '@id': organizationId },
+          inLanguage: 'en',
+        },
+        breadcrumbFor('/terms', 'Terms & Conditions'),
+      ],
+    },
+  },
   '/converter': {
     title: 'Excel ↔ JSON Converter — Secure Upload | FazalDataConverter',
     description:

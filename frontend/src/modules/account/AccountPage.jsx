@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -13,6 +14,8 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
+  Smartphone,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -22,12 +25,43 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.jsx';
 import { Progress } from '@/components/ui/progress.jsx';
 import { Skeleton } from '@/components/ui/skeleton.jsx';
+import { cn } from '@/components/ui/utils.js';
+import { StaggerItem } from '@/motion/Reveal.jsx';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { fadeUp, staggerContainer } from '@/motion/variants.js';
 import { DeleteAccountDialog } from '@/modules/account/DeleteAccountDialog.jsx';
 import { authApi } from '@/modules/auth/auth.api.js';
 import { accountApi } from '@/modules/account/account.api.js';
 import { formatBytes } from '@/modules/history/history.format.js';
 
 const GIB = 1024 * 1024 * 1024;
+
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
+
+function isMobileDevice(device = '') {
+  return /Android|iOS|iPhone|iPad/i.test(device);
+}
+
+function formatLastActive(value) {
+  if (!value) return 'Unknown';
+  const diff = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return 'Just now';
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
 
 function ReadOnlyField({ label, value }) {
   return (
@@ -41,11 +75,13 @@ function ReadOnlyField({ label, value }) {
   );
 }
 
-function StorageTile({ icon: Icon, label, count, detail }) {
+function StorageTile({ icon: Icon, label, count, detail, tone = 'bg-brand-primary-soft text-brand-primary' }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface-app p-3.5">
-      <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-text-muted">
-        <Icon className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+    <div className="rounded-xl border border-border-subtle bg-surface-app p-3.5 transition-[border-color,background-color,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:bg-surface-primary">
+      <span className="flex items-center gap-2 text-label-sm uppercase tracking-wider text-text-muted">
+        <span className={cn('flex h-6 w-6 items-center justify-center rounded-lg', tone)} aria-hidden="true">
+          <Icon className="h-3.5 w-3.5" />
+        </span>
         {label}
       </span>
       <p className="mt-1 text-headline-sm font-bold tabular-nums text-text-primary">
@@ -63,6 +99,8 @@ export function AccountPage() {
   const [error, setError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [revokingSid, setRevokingSid] = useState('');
+  const [revokingOthers, setRevokingOthers] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -85,6 +123,32 @@ export function AccountPage() {
     await authApi.logout();
     toast.success('Signed out of this device');
     navigate('/');
+  }
+
+  async function handleRevokeSession(sid) {
+    setRevokingSid(sid);
+    try {
+      await accountApi.revokeSession(sid);
+      toast.success('Device session revoked');
+      await load();
+    } catch (revokeError) {
+      toast.error(revokeError.message || 'Could not revoke this device session.');
+    } finally {
+      setRevokingSid('');
+    }
+  }
+
+  async function handleRevokeOthers() {
+    setRevokingOthers(true);
+    try {
+      const response = await accountApi.revokeOtherSessions();
+      toast.success(response?.message || 'Other device sessions revoked');
+      await load();
+    } catch (revokeError) {
+      toast.error(revokeError.message || 'Could not revoke the other device sessions.');
+    } finally {
+      setRevokingOthers(false);
+    }
   }
 
   if (loading) {
@@ -134,6 +198,18 @@ export function AccountPage() {
   }
 
   const { profile, session, storage } = account;
+  const sessions = Array.isArray(account.sessions) && account.sessions.length > 0
+    ? account.sessions
+    : [
+        {
+          id: session.id || 'current',
+          shortId: session.id || 'current',
+          device: session.device || 'Current browser',
+          current: true,
+          lastSeenAt: session.authenticatedAt,
+        },
+      ];
+  const otherSessions = sessions.filter((entry) => !entry.current);
   const isAdmin = profile.role === 'admin';
   const isGoogle = profile.provider === 'google';
   const quota = storage.quotaBytes || GIB;
@@ -145,28 +221,45 @@ export function AccountPage() {
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <section aria-labelledby="account-heading" className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider">
-            <span className="text-brand-primary">01 / Account &amp; Storage</span>
-            <span className="text-text-muted">{isAdmin ? 'Administrator' : 'Registered User'}</span>
+    <m.section
+      aria-labelledby="account-heading"
+      data-motion
+      initial="hidden"
+      animate="visible"
+      variants={pageContainer}
+      className="space-y-6"
+    >
+      <m.div
+        variants={pageItem}
+        className="relative isolate overflow-hidden rounded-2xl border border-border-subtle bg-gradient-lavender p-5 sm:p-6"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-14 -top-20 h-48 w-48 rounded-full bg-brand-primary/10 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider">
+              <span className="text-brand-primary">01 / Account &amp; Storage</span>
+              <span className="text-text-muted">{isAdmin ? 'Administrator' : 'Registered User'}</span>
+            </div>
+            <h1 id="account-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
+              Account Settings
+            </h1>
+            <p className="max-w-xl text-body-md text-text-secondary">
+              Manage your identity, active session, and the datasets stored in your Cloudflare R2 vault.
+            </p>
           </div>
-          <h1 id="account-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
-            Account Settings
-          </h1>
-          <p className="max-w-xl text-body-md text-text-secondary">
-            Manage your identity, active session, and the datasets stored in your Cloudflare R2 vault.
-          </p>
+          <Badge variant="success" dot className="self-start sm:self-auto">
+            Cloudflare R2 Synced
+          </Badge>
         </div>
-        <Badge variant="success" dot className="self-start sm:self-auto">
-          Cloudflare R2 Synced
-        </Badge>
-      </div>
+      </m.div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-6">
-          <Card>
+        <m.div variants={staggerContainer(0.07)} className="space-y-6">
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <span className="text-label-sm uppercase tracking-wider text-text-muted">Identity</span>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -187,12 +280,12 @@ export function AccountPage() {
                   <img
                     src={profile.avatarUrl}
                     alt=""
-                    className="h-14 w-14 rounded-full border border-border-subtle object-cover"
+                    className="h-14 w-14 rounded-full border border-border-subtle object-cover ring-2 ring-brand-primary-border ring-offset-2 ring-offset-surface-primary"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
                   <span
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-brand text-lg font-semibold text-text-inverse"
+                    className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-brand text-lg font-semibold text-text-inverse ring-2 ring-brand-primary-border ring-offset-2 ring-offset-surface-primary"
                     aria-hidden="true"
                   >
                     {initial}
@@ -213,63 +306,136 @@ export function AccountPage() {
                 <ReadOnlyField label="Email Address" value={profile.email} />
               </dl>
 
-              <p className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface-secondary p-3 text-body-sm text-text-secondary">
+              <p className="flex items-start gap-2 rounded-lg border border-brand-primary-border bg-brand-primary-soft/50 p-3 text-body-sm text-text-secondary">
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
                 {isGoogle
                   ? 'Profile details are read-only and managed directly through your linked Google Account.'
                   : 'Admin credentials are managed through the server environment and cannot be edited here.'}
               </p>
             </CardContent>
-          </Card>
+            </Card>
+          </StaggerItem>
 
-          <Card>
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <span className="text-label-sm uppercase tracking-wider text-text-muted">Security &amp; Access</span>
               <CardTitle>Session Management</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-3.5">
-                <span
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-brand-primary-border bg-brand-primary-soft text-brand-primary"
-                  aria-hidden="true"
-                >
-                  <Monitor className="h-5 w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-label-lg font-semibold text-text-primary">
-                    <span className="truncate">{session.device || 'Current browser'}</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-label-sm font-medium text-success-text">
-                      <span className="h-1.5 w-1.5 rounded-full bg-success-dot" aria-hidden="true" />
-                      Active Now
-                    </span>
-                  </p>
-                  <p className="mt-0.5 truncate text-body-sm text-text-secondary">
-                    Session ID: fdc_{session.id || 'transient'} • Authenticated via{' '}
-                    {isGoogle ? 'Google OAuth' : 'admin credentials'}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-body-sm text-text-secondary">
+                  {sessions.length} active device session{sessions.length === 1 ? '' : 's'} on your account.
+                </p>
+                <Badge variant="neutral">
+                  {sessions.length} Device{sessions.length === 1 ? '' : 's'}
+                </Badge>
               </div>
 
-              <Button variant="outline" onClick={handleSignOut} disabled={signingOut}>
-                {signingOut ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
-                )}
-                Sign Out of Current Device
-              </Button>
+              <ul className="space-y-2.5">
+                {sessions.map((entry) => {
+                  const DeviceIcon = isMobileDevice(entry.device) ? Smartphone : Monitor;
+                  const revoking = revokingSid === entry.id;
+
+                  return (
+                    <li
+                      key={entry.id}
+                      className={cn(
+                        'flex items-center gap-3 rounded-xl border p-3.5 transition-[border-color,background-color] duration-200',
+                        entry.current
+                          ? 'border-brand-primary-border bg-brand-primary-soft/40'
+                          : 'border-border-subtle bg-surface-app hover:border-brand-primary-border hover:bg-brand-primary-soft/30',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
+                          entry.current
+                            ? 'border-brand-primary-border bg-brand-primary-soft text-brand-primary'
+                            : 'border-border-subtle bg-surface-primary text-text-secondary',
+                        )}
+                        aria-hidden="true"
+                      >
+                        <DeviceIcon className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex flex-wrap items-center gap-2 text-label-lg font-semibold text-text-primary">
+                          <span className="truncate">{entry.device}</span>
+                          {entry.current ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-label-sm font-medium text-success-text">
+                              <span className="h-1.5 w-1.5 rounded-full bg-success-dot" aria-hidden="true" />
+                              Active Now
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-surface-secondary px-2 py-0.5 text-label-sm font-medium text-text-secondary">
+                              Other Device
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 truncate text-body-sm text-text-secondary">
+                          Session fdc_{entry.shortId || 'transient'} •{' '}
+                          {entry.current
+                            ? `Authenticated via ${isGoogle ? 'Google OAuth' : 'admin credentials'}`
+                            : `Last active ${formatLastActive(entry.lastSeenAt)}`}
+                        </p>
+                      </div>
+                      {!entry.current ? (
+                        <Button
+                          variant="outline"
+                          size="small"
+                          onClick={() => handleRevokeSession(entry.id)}
+                          disabled={revoking || revokingOthers}
+                          aria-label={`Revoke session on ${entry.device}`}
+                        >
+                          {revoking ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+                          )}
+                          Revoke
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={handleSignOut} disabled={signingOut}>
+                  {signingOut ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Sign Out of Current Device
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleRevokeOthers}
+                  disabled={revokingOthers || Boolean(revokingSid) || otherSessions.length === 0}
+                >
+                  {revokingOthers ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ShieldOff className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Sign Out All Other Devices
+                </Button>
+              </div>
 
               <p className="flex items-start gap-2 text-label-sm leading-5 text-text-muted">
                 <Shield className="mt-0.5 h-4 w-4 shrink-0 text-brand-secondary" aria-hidden="true" />
-                Signing out here only ends the session on this browser. Other active device sessions remain
-                unaffected.
+                Each browser keeps its own session. Revoke any device you no longer recognise; the current
+                device stays signed in.
               </p>
             </CardContent>
-          </Card>
-        </div>
+            </Card>
+          </StaggerItem>
+        </m.div>
 
-        <div className="space-y-6">
-          <Card>
+        <m.div variants={staggerContainer(0.07)} className="space-y-6">
+          <StaggerItem variants={fadeUp}>
+            <Card className="transition-shadow duration-300 hover:shadow-card-hover">
             <CardHeader className="gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-label-sm uppercase tracking-wider text-text-muted">Object Storage</span>
@@ -318,12 +484,13 @@ export function AccountPage() {
                 <StorageTile
                   icon={Database}
                   label="Converted"
+                  tone="bg-brand-secondary-soft text-brand-secondary"
                   count={storage.outputCount || 0}
                   detail={`${formatBytes(storage.outputBytes)} outputs`}
                 />
               </div>
 
-              <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface-app p-3.5">
+              <div className="flex items-start gap-2.5 rounded-xl border border-brand-primary-border bg-brand-primary-soft/50 p-3.5">
                 <InfinityIcon className="mt-0.5 h-5 w-5 shrink-0 text-brand-primary" aria-hidden="true" />
                 <div>
                   <p className="text-label-lg font-semibold text-text-primary">No Auto-Expiry Policy</p>
@@ -334,31 +501,34 @@ export function AccountPage() {
                 </div>
               </div>
             </CardContent>
-          </Card>
+            </Card>
+          </StaggerItem>
 
           {!isAdmin ? (
-            <Card className="border-error-border">
-              <CardHeader className="gap-2">
-                <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-error-text">
-                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                  Danger Zone
-                </span>
-                <CardTitle>Permanent Account Self-Deletion</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-body-md text-text-secondary">
-                  Deleting your account is irreversible. It requires fresh Google re-authentication and
-                  explicit final confirmation, permanently erasing your profile, conversion history, and all
-                  Cloudflare R2 files.
-                </p>
-                <Button variant="danger" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Delete Account
-                </Button>
-              </CardContent>
-            </Card>
+            <StaggerItem variants={fadeUp}>
+              <Card className="border-error-border transition-shadow duration-300 hover:shadow-card-hover">
+                <CardHeader className="gap-2">
+                  <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-error-text">
+                    <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                    Danger Zone
+                  </span>
+                  <CardTitle>Permanent Account Self-Deletion</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-body-md text-text-secondary">
+                    Deleting your account is irreversible. It requires fresh Google re-authentication and
+                    explicit final confirmation, permanently erasing your profile, conversion history, and all
+                    Cloudflare R2 files.
+                  </p>
+                  <Button variant="danger" onClick={() => setDeleteOpen(true)}>
+                    <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                    Delete Account
+                  </Button>
+                </CardContent>
+              </Card>
+            </StaggerItem>
           ) : null}
-        </div>
+        </m.div>
       </div>
 
       {!isAdmin ? (
@@ -369,6 +539,6 @@ export function AccountPage() {
           onDeleted={() => navigate('/', { replace: true })}
         />
       ) : null}
-    </section>
+    </m.section>
   );
 }

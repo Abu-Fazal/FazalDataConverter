@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderPage } from '../dist-ssr/entry-server.js';
 
-const ROUTES = ['/', '/about', '/converter'];
+const ROUTES = ['/', '/about', '/privacy', '/terms', '/converter'];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(here, '..');

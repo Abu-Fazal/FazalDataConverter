@@ -8,10 +8,354 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 
 ## Overall Project Status
 
-- **Current Task:** Phase 8 complete — all phases done (QA, CI, Vercel deployment hardening)
-- **Roadmap:** 9 phases (0–8) to implement all 18 Figma screens from `docs/FIMGA.zip` plus SEO landing
-- **Last Updated By:** Qoder (Phases 0–8 complete; 19 test files / 184 tests pass; live 5173↔5000 verified)
-- **Last Updated:** 2026-11-28
+- **Current Task:** Phase 9 — Production readiness (audit complete, 54-chunk plan ready, P0 not started)
+- **Roadmap:** Phases 0–8 (Figma + SEO + QA) COMPLETE; Phase 9 (P0–P10) NEXT
+- **Completion:** PRD/TRD ≈ **54% weighted** (UI ≈ 90%, backend/prod ≈ 45%); **NOT production-ready** — see audit below
+- **Tests:** 21 files / 195 tests pass; frontend build passes; no real DB/R2 integration yet
+- **Last Updated By:** Qoder (motion system through Privacy/Terms legal pages, Phase 9 plan)
+- **Last Updated:** 2026-11-29
+
+---
+
+## Motion System (in progress)
+
+User-directed rollout order: **navbar → footer → home hero → each home section → full home → all pages/sections**. Nothing beyond the current step starts without explicit permission.
+
+| Step | Status | Notes |
+|---|---|---|
+| M0 — foundation | DONE | `motion@14.14.0`; `src/motion/` tokens (`DURATION` 150/250/400ms, `EASE [0.22,1,0.36,1]`, `DISTANCE`, `STAGGER 50ms`, `VIEWPORT`), variants, `MotionProvider` (LazyMotion strict + MotionConfig reduced-motion), `Reveal`/`Stagger`; `noscript [data-motion]` fallback in `index.html` |
+| Navbar | DONE (2026-11-29) | Entry reveal, stagger drawer, hover/tap micro-interactions, active-pill crossfade (200ms), 300ms ease-out buttons, sticky header scroll transition, AnimatePresence drawer |
+| Footer | DONE (2026-11-29) | Clip/crop mask reveal on headings + wordmark + copyright, staggered link fade, 200ms hover colour/shift; footer-only content trims (see below) |
+| Home hero | DONE (2026-11-29) | Mount-time stagger (badge → h1 → copy → CTAs → chips → visual), gradient-lavender hero card, ambient colour blobs, hover/tap CTAs, verified conversion preview panel at `lg` |
+| Home sections | DONE (2026-11-29) | Highlights cards (stagger + lift + gradient top bar), overview/how-it-works/definitions reveal, conversion matrix restyled (interactive table, stacked cards below `sm`), FAQ rebuilt as sabr-style accordion, recent conversions reveal; `HomePage` gap `56/80/96px` so sections no longer touch |
+| Converter page | DONE (2026-11-29) | Mount-stagger gradient hero with numbered 1-2-3 flow, direction cards (hover lift/tap, gradient selected state + check), step cards with gradient step badges, explicit Upload button in dropzone, Change file / Remove file actions, gradient "You will get" summary bar, hover/tap Run CTA, review panel restyle |
+| History page | DONE (2026-11-29) | Mount-stagger header/stat/filter/table/info blocks, gradient-lavender header card + ambient blobs, stat cards with hover lift + gradient top bar + icon scale + animated progress, table header tint, row hover inset brand accent, icon-tile/scale micro-interactions, hover/active micro-states on icon actions, pagination and buttons; drawer stored-file cards lift on hover |
+| About page | DONE (2026-11-29) | Full redesign: story hero (word-mask reveal, parallax blobs, animated conversion preview, floating chips), count-up stat band, 3-chapter scroll timeline with drawn gradient line, founder section (cursor spotlight, tilt card, rotating conic ring, principles/duties), pipeline strip, recoloured specs, support/trust/isolation kept with anchors, final CTA; admin console link removed |
+| Account page | DONE (2026-11-29) | Enhancement only: mount-stagger root, gradient-lavender header card + ambient blob, both card columns stagger in, every card hover-lift shadow, brand-tinted identity/no-expiry callouts, session-row hover, Converted storage tile in secondary tone, avatar brand ring; no structural/content changes |
+| Privacy & Terms pages | DONE (2026-11-29) | Full redesign via shared `LegalDocPage` shell: gradient hero with highlights + at-a-glance facts + start-reading CTA, fixed scroll progress bar, sticky TOC with scroll-spy + mobile chip row, numbered colour-cycled section cards with "In short" plain-language summary, icon bullet points, takeaways grid, gradient CTA band, back-to-top; all legal copy preserved verbatim |
+
+Home page decisions (2026-11-29):
+
+- **Section rhythm** comes from the `HomePage` flex gap, not per-section `py`, so every section has the same vertical breathing room from 320px up.
+- **FAQ accordion** mirrors sabrstudio.in: single open item, `grid-template-rows 0fr→1fr` + opacity over 300ms ease-out, gradient plus→× icon, inset brand accent bar, hover tint, default first item open.
+- **Conversion matrix stays a real `<table>`** (`caption` / `scope="col"` / rowgroup roles) to keep GEO-AEO-IEO extractability; cells stack below `sm` instead of using a horizontal scroll container. `tests/frontend/responsive.test.js` was updated to assert this stacked layout (the old assertion required the removed `min-w-[36rem]` scroll wrapper).
+- **Recent conversions** keeps the three preview cards but all status badges (completed/processing/failed) are removed, per instruction; cards now show file type icon, filename, direction, date.
+- Entry reveal uses `whileInView`; hero uses `animate` on mount. All motion shares `DURATION`/`EASE`/`STAGGER`/`VIEWPORT` tokens.
+
+Converter page decisions (2026-11-29):
+
+- **Upload is now an explicit `Upload file` button** inside the dropzone (opens the device file picker); drag and drop still works. The old whole-surface click role/button was removed so there is no nested interactive control.
+- **Selected-file card** exposes two labelled actions: `Change file` (reopens the picker and replaces the current file, starting a fresh validation) and `Remove file` (clears file, upload, inspection, selections and overrides). The hidden input resets `value` after every pick so the same file can be chosen again.
+- **Clarity pass**: hero states the 1-2-3 flow, Step 02 ends with a "You will get" summary (output format + direction + engine + correction count), and the preview panel is retitled "Check the data before converting".
+- All buttons/cards use the shared hover-lift + tap-scale pattern; page header animates on mount, step sections and direction grid reveal on scroll.
+
+History page decisions (2026-11-29):
+
+- **Enhancement only, no redesign**: every existing section (header, stat strip, filter bar, table, info strip, drawer) keeps its content and order; only motion/colour/interaction layers were added.
+- **Mount-time stagger** (`pageContainer`/`pageItem`, same pattern as the converter page) instead of `whileInView`, because the page mounts after the async history fetch and must animate reliably in background tabs.
+- **Stat cards** use `StaggerItem` + `whileHover={{y:-4}}`, a gradient top bar that scales in on hover, icon-tile scale, and a progress bar that animates width — accents vary per card (brand, violet-pink, indigo-cyan).
+- **Table rows** get a brand inset left accent + `brand-primary-soft/40` hover tint; source icon tile and direction pill react via `group-hover`; icon actions and pagination gain `active:scale-95`.
+- Header card and the bottom PRD info strip use `bg-gradient-lavender` (with brand border on the strip) to carry the home/converter colour language.
+
+About page decisions (2026-11-29):
+
+- **Existing content and anchors preserved**: all four original blocks (specs, support, trust, data isolation) are still on the page, and `#support`, `#trust`, `#data-isolation` ids remain for footer deep links and GEO/anchor tests. Only the admin console button/link was removed (and the copy mentioning it was rewritten).
+- **New storytelling sections**: story hero, count-up stat band, three-chapter scroll timeline (drawn gradient line via `useScroll` + spring), founder section, conversion pipeline strip, final CTA.
+- **Founder content uses Abu Fazal — Founder & Lead Engineer**, with product-focused claims only (engine design, validation rules, privacy model); no invented credentials or history. `founderDuties`/`principles` arrays are the single place to edit this copy.
+- **Heavy motion, reduced-motion safe**: hero words masked and staggered on mount, scroll parallax on hero blobs, pointer spotlight + tilt on the founder card (guarded by `useReducedMotion`), infinite float chips and rotating conic ring via `m` (MotionConfig disables transforms for reduced-motion users).
+- **SSR-safe count-up**: counters initialise at their final value, so the prerendered HTML carries real figures (50 MB / 100% / 0 / 3 formats) and only animate down-to-up on the client.
+
+Account page decisions (2026-11-29):
+
+- **Enhancement only, no redesign**: layout, copy, identity data, session list, storage usage, and delete-account flow are untouched; only motion and colour layers were added, per explicit instruction.
+- **Mount-time stagger** (`pageContainer`/`pageItem`, same as History/Converter) because the page mounts after async profile + session fetches; each column is its own `staggerContainer` so cards cascade after the header.
+- **Colour from existing tokens only**: header card `bg-gradient-lavender` + blurred brand blob, identity/no-expiry callouts in `brand-primary-soft`, Converted tile in `brand-secondary-soft`, avatar ring `ring-brand-primary-border`; no new tokens or dependencies.
+- **Micro-interactions**: card hover shadow lift, session-row hover border/bg, storage-tile hover tint — all `transition-*` based, and MotionConfig disables transforms for reduced-motion users.
+
+Privacy & Terms page decisions (2026-11-29):
+
+- **Shared shell, two data files**: `LegalDocPage.jsx` renders both pages; `PrivacyPage.jsx` and `TermsPage.jsx` only hold content + per-page colour (privacy = blue/cyan hero overlay, terms = pink/violet). Adding a legal doc later is a data-only change.
+- **Legal copy untouched**: every existing paragraph and bullet is preserved verbatim; the only new prose is a one-sentence "In short" summary per section, the four hero highlight chips, the four takeaways, and CTA copy — all derived from the existing clauses (no new promises).
+- **Reading aids**: fixed 3px gradient progress bar, sticky TOC with IntersectionObserver scroll-spy (`aria-current="location"`) and a horizontally scrollable chip row below `lg`, section counters, read-time estimate from word count, `scroll-mt-28` anchors that land below the sticky navbar, and a back-to-top button that appears after 18% scroll.
+- **Colour + motion**: each section cycles through four token tone sets (brand, blue, pink, cyan) for icon tile, number, summary tint, and hover top bar; sections fade up with the shared `Reveal`, hero staggers on mount, and MotionConfig + `useReducedMotion` keep transforms off for reduced-motion users.
+- **Responsive**: single column under `lg` with TOC chips above content (row scrolls internally, page never overflows), hero facts card stacks under the title, CTA buttons wrap; verified no horizontal overflow at the 531px browser surface and via compiled `lg:` utilities for 4K/1024+. Deep links via `#section-id` still work.
+
+Navbar behaviour decisions:
+
+- **Support removed permanently** from desktop links, drawer links, and nav hash logic.
+- **Login CTA renders only when logged out** (covers user + admin); hidden on auth.
+- **No Account tab** in desktop nav or drawer; desktop avatar and drawer account card both navigate to `/account` (sign-out lives on the account page; drawer keeps a Sign Out button).
+- **Drawer title is the `fazalDataConverter` wordmark** (no "Navigation").
+- Reference patterns from `sabrstudio.in` navbar applied with project tokens (gradient pill, not black).
+
+Footer content decisions (owner-directed, 2026-11-29): removed "Precision Data Pipeline" subtitle, the System Operational / 99.99% badge, `v2.4` badge, R2 link dot, `100%` badge, "Browser-First Engine", and all bottom-bar links (Privacy / Terms / Security Spec / System Health). Bottom bar is now only the centred copyright. Columns are now Product / Navigation (navbar routes: Home, Converter, History, About) / Legal & Trust; the Platform column was removed. Legal & Trust links to real pages: `/privacy` and `/terms` (new `PrivacyPage`/`TermsPage`, SEO entries + prerender), `/about#trust`, and `/about#data-isolation` (new About section with real isolation content). Convertor consent links now point at `/privacy` and `/terms`. AppShell also resets scroll to top on route change and smooth-scrolls hash targets.
+
+Build impact: JS `286.04 kB gzip` (was 261.86 before the About redesign; budget 320). The About redesign is the largest single-page addition so far (long page + 20 icons + scroll/pointer hooks); the legal pages added ~5.6 kB (shared shell + ~25 icons across both docs). If more pages get the About-level treatment the 320 kB budget will need attention (code-splitting or trimming). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
+
+Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors. History page (2026-11-29): build OK, 195 tests pass, all new utilities confirmed in the built CSS (`inset_3px` row accent, `group-hover:scale-*`, hover lifts, gradients); live visual pass not possible because `/history` is AuthGuard-protected and the in-app browser had no signed-in session (sign-in click blocked by the tool classifier). About page (2026-11-29): build OK (5 routes), 195 tests pass; prerendered `dist/about/index.html` carries the fixed spaced h1, 50 MB / never executed / temporary processing files / only its own facts, and no `/admin` link; live `/about` at the 531px surface shows all 8 h2 sections, all five anchor ids (`story`, `founder`, `support`, `trust`, `data-isolation`), zero admin links, no horizontal overflow (521 vs 531), and zero console errors. The in-app browser surface stays `visibilityState: hidden`, so rAF/IntersectionObserver are paused and animation end-states (opacity 1) could not be observed — structural checks only. Account page (2026-11-29): build OK (5 routes, JS 280.46 kB gzip), 195 tests pass, and all new utilities confirmed in the built CSS (`hover:shadow-card-hover`, `hover:bg-brand-primary-soft/30`, `hover:border-brand-primary-border`, `ring-brand-primary-border`, `bg-brand-secondary-soft`, `bg-gradient-lavender`); live visual pass not possible because `/account` is AuthGuard-protected with no signed-in session in the in-app browser. Privacy & Terms (2026-11-29): build OK (5 routes, JS 286.04 kB gzip), 195 tests pass; prerendered `/privacy` and `/terms` each carry one h1, 11/12 numbered sections, "In short" summary per section, and all original legal strings (never executed, only their own, temporary processing files, do not sell your data, 50 MB, renewed consent), zero `/admin` links. Live at the 531px surface: 11/12 section cards, 11/12 mobile TOC chips, active TOC label present, fixed progress bar and back-to-top button rendered, no horizontal overflow (`scrollWidth` 521 vs 531), zero console errors; clicking a TOC chip sets the hash and lands the section 112px below the viewport top. Desktop sticky TOC is `hidden` at 531px as intended. The browser surface stays `visibilityState: hidden`, so rAF-driven motion (progress fill, mount fade of the h1) could not reach its end state — layout and navigation verified structurally.
+
+---
+
+## Production Readiness Audit (2026-11-29)
+
+**Verdict: NOT production-ready. PRD/TRD completion ≈ 54% (weighted).**
+
+| Metric | Value |
+|---|---|
+| Requirement items audited | 71 |
+| Full / almost done | 15 (21%) |
+| Partial | 30 (42%) |
+| Missing / broken | 26 (37%) |
+| Production gates passed | 0 / 8 |
+
+### Module completion
+
+| Area | % | Blocking gap |
+|---|---|---|
+| UI, 18 Figma screens, SEO, a11y | 90 | final polish only |
+| Excel → JSON | 55 | dates, formulas, workbook schema |
+| JSON → Excel / BSON | 45 | BSON→Excel, round-trip loss |
+| Validation & error reports | 60 | magic bytes, quarantine |
+| Output verification | 15 | hardcoded `verified:true / 100%` |
+| Browser processing | 85 | — |
+| Server / large jobs | 40 | in-memory `setImmediate`, not serverless-safe |
+| Google login + multi-device sessions | 85 | real-client test pending |
+| Admin auth / lockout / recovery | 55 | recovery has no token/email |
+| Registered history / files | 30 | in-memory, no quota, no 10-record cap |
+| Admin panel | 70 | reports + admin audit log missing |
+| MongoDB layer | 5 | `connectDatabase()` never called |
+| Cloudflare R2 | 10 | fake URL, no SDK upload |
+| Consent / issue reports | 10 | APIs + DB records missing |
+| Security (CSRF, rate limit, authz) | 40 | critical holes below |
+| Tests / CI | 50 | backend suite not gated, no E2E |
+| Ops / backup / monitoring | 10 | none |
+
+### Critical bugs / blockers
+
+| # | Issue | Severity | Location |
+|---|---|---|---|
+| 1 | `GET /api/files/download/:filename` has no auth/ownership | Critical | `backend/src/modules/storage/storage.routes.js:12` |
+| 2 | Output verification hardcoded true/100% | Critical | `converter.worker.js:74`, `converter.routes.js:365` |
+| 3 | `connectDatabase()` never called; all state in Maps | Critical | `core/database/database.connection.js:6` |
+| 4 | R2 upload returns fake URL, no object stored | Critical | `cloudflare-r2.service.js:52` |
+| 5 | Admin can download user files (PRD forbids) | Critical | `jobs.routes.js` ownership bypass |
+| 6 | In-memory jobs/uploads do not survive serverless invocations | High | `jobManager`, Vercel |
+| 7 | History/quotas/lockout/settings in memory | High | `adminStore.js:24` |
+| 8 | Dates always `T00:00:00.000Z` | High | conversion engine |
+| 9 | No CSRF; prod cookie `SameSite=None` | High | session config |
+| 10 | No rate limiting (library installed, unused) | High | `app.js` |
+| 11 | Admin password recovery creates/sends no token | High | auth routes |
+| 12 | No `session.regenerate()` on login | Medium | auth |
+| 13 | Invalid ObjectId accepted; `.js` treated as JSON | Medium | validation |
+| 14 | Job timeout unused; cancel races | Medium | worker |
+| 15 | CSV export formula injection | Medium | admin logs |
+| 16 | `/api/health` does not check DB/R2 | Medium | health |
+| 17 | CI does not run backend tests / lint / audit | Medium | `.github/workflows/ci.yml` |
+| 18 | ~104 stub files (`export {}`) | Low | backend + frontend |
+
+### Missing endpoints / screens
+
+| Missing | Reference |
+|---|---|
+| `/api/conversions` list + delete | TRD §10.7-B |
+| `/api/consents/current`, `/accept`, `/history` | TRD §10.7-D |
+| `/api/reports`, `/api/admin/reports/:id` GET/PATCH | TRD §10.7-E |
+| `/api/admin/logs/admin` | TRD §10.7-F |
+| `/api/files/:fileId` GET + DELETE | TRD §10.7-C |
+| `/api/auth/admin/session` + `/admin/logout` | TRD §10.7-A |
+| Admin password reset endpoints | TRD §11.10 |
+| Admin Reports + Audit Log routes, user report form, Privacy/Terms pages, admin recovery UI | PRD §8–9 |
+
+---
+
+## AI Agent Effort Estimate
+
+| Plan | AI hours | Calendar (1 agent) | Calendar (2 agents) | Result |
+|---|---|---|---|---|
+| MVP (production blockers only) | ~110–145 h | 3–4 weeks | 2–2.5 weeks | Deployable, ~75–80% PRD |
+| Full PRD/TRD compliance | ~220–300 h | 6–8 weeks | 3.5–4.5 weeks | ~100% + QA sign-off |
+| Human developer comparison | 460–600 h | 12–15 weeks | — | — |
+
+Assumptions: ~6 effective agent-hours/day, human review in loop, credentials available. No AI can guarantee a **bug-free** product; production-ready = all QA gates + human sign-off.
+
+| Item | AI capability |
+|---|---|
+| Code, tests, refactor | Yes — 85–95% of work |
+| Self-debug + regression | Yes, but can loop; human review required |
+| "Bug-free" guarantee | No — impossible for any human or AI |
+| MongoDB Atlas / R2 / Google Console / Vercel env setup | No — needs owner credentials |
+| Real 10/50 MB performance + load test | Partly — needs deployed infra + time |
+| Security sign-off, PRD decisions (PD-01/02), go-live approval | No — human required |
+
+**Blocking inputs from owner:** `MONGODB_URI`, R2 keys (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`), Google OAuth client ID + secret + redirect URI, email provider for admin recovery, Vercel env access. **Dependency approvals needed:** `@aws-sdk/client-s3` (+ presigner), Playwright, email SDK (or approved no-dependency alternative).
+
+---
+
+## Phase 9 Master Plan — Production Readiness (P0–P10, 54 chunks)
+
+Rule: one chunk at a time; mark `[x]` here only after its DoD test passes.
+
+### P0 — Foundation & safety (12–16 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P0.1 | Central env contract + Zod validation, fail-fast in production | Boot refuses with clear error if Mongo/R2/Google/admin secrets missing; `.env.example` complete |
+| P0.2 | Call `connectDatabase()` in `server.js` and `api/index.js`; graceful test bypass | Mongo connects once; logs readyState; tests still run offline |
+| P0.3 | Request IDs + unified `{success,message,data/error}` envelope + secret redaction | Every error has `requestId`; no stack/secrets leak |
+| P0.4 | CI gate: backend tests + build + `npm audit` | CI red on any backend failure or high vuln |
+
+### P1 — MongoDB persistence (26–34 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P1.1 | 8 Mongoose models (`users`, `admins`, `conversions`, `files`, `consents`, `securityLogs`, `adminLogs`, `reports`) + indexes | Indexes match TRD §9.5; schema tests pass |
+| P1.2 | User repository + delete in-memory registry; Google upsert → DB | Login survives restart; unique googleId/email |
+| P1.3 | Conversions + files repositories; history API DB-backed | History survives restart; pagination/filter/sort |
+| P1.4 | Admin queries from DB (dashboard/users/conversions/failures) | Restart-safe metrics; no `Map()` source |
+| P1.5 | Enforce 1 GB quota + 10-record cap + capacity messages | 11th save blocked with clear message; no auto-delete |
+
+### P2 — Cloudflare R2 real storage (18–26 h) — dependency approval gate
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P2.1 | S3 client: upload / download / delete / presign | Real object round-trip against test bucket |
+| P2.2 | Upload + output pipeline writes to R2; Mongo stores object keys | Metadata and object always paired |
+| P2.3 | Controlled delete: R2 first → Mongo, retry + pending state | Failed R2 delete never removes metadata |
+| P2.4 | Temp cleanup schedule + startup recovery | Expired/orphan temp removed; active jobs untouched |
+
+### P3 — Conversion correctness (34–46 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P3.1 | Fixture pack (dates, formulas, merges, styles, multi-sheet, 50 MB) | Fixtures committed under tests |
+| P3.2 | Date/time correctness | Real time preserved; no forced `T00:00:00Z` |
+| P3.3 | Normal JSON shape per TRD (formula/style keys) | Schema tests pass |
+| P3.4 | Workbook JSON full TRD §8 schema | Round-trip fixture equality |
+| P3.5 | JSON → Excel mapping + round-trip | No unintended data loss |
+| P3.6 | BSON: Decimal128, ObjectId validation, sidecar, BSON→Excel | Invalid ObjectId rejected; sidecar verified |
+| P3.7 | Legacy `.xls` + magic-byte/structural validation | Renamed/corrupt files rejected with 415/422 |
+
+### P4 — Real output verification (12–16 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P4.1 | Cell/sheet/metadata comparator | Compare input model vs output object |
+| P4.2 | Real coverage % + unsupported-feature report | No hardcoded values anywhere |
+| P4.3 | Wire verification into job, history, admin UI | Mismatch blocks "verified" badge |
+
+### P5 — Serverless-safe jobs (16–22 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P5.1 | Persistent job state machine in Mongo | Job survives invocation/restart |
+| P5.2 | Execution + timeout + idempotency + Vercel duration limits | Timeout enforced; no duplicate output |
+| P5.3 | Cancel semantics + race tests | Cancel after completion is a no-op; temp cleaned |
+| P5.4 | 50 MB strategy: browser default, server only for eligible jobs | Documented rule + enforced |
+
+### P6 — Security hardening (20–28 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P6.1 | Auth + ownership on all file routes; remove admin file access | Guest/other user/admin blocked from contents |
+| P6.2 | CSRF token + Origin validation for state-changing requests | Cross-origin POST rejected |
+| P6.3 | Rate limits (login/upload/conversion/general) via installed lib | 429 + security log on abuse |
+| P6.4 | `session.regenerate()` on login; cookie flags; global logout | Fixation test passes |
+| P6.5 | Zod on every route + standard error codes | 100% route coverage |
+| P6.6 | Quarantine + malicious heuristic + security events | Suspicious file quarantined, logged, not downloadable |
+
+### P7 — Missing PRD/TRD features (24–33 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P7.1 | Consents module + first-conversion gate + DB records | Versioned consent stored; re-consent on change |
+| P7.2 | Reports module + user form + admin routes/UI | Submit → admin list → status update works |
+| P7.3 | Admin audit log endpoint + UI route | Sensitive actions visible, read-only |
+| P7.4 | Admin recovery token + email delivery | Time-limited link works once |
+| P7.5 | Privacy Policy / Terms pages + real links | Footer + consent modal point to real pages |
+| P7.6 | Suspension revokes all sessions; admin metadata-only | Suspended user kicked everywhere |
+
+### P8 — Testing & QA (26–36 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P8.1 | Integration suite against test MongoDB | CRUD/auth/history pass on real DB |
+| P8.2 | API contract + authz/IDOR/CSRF/rate-limit tests | Every endpoint covered, negative cases included |
+| P8.3 | Conversion fixture + BSON round-trip suite | Round-trip equality on all fixtures |
+| P8.4 | E2E guest/user/admin journeys (Playwright) — approval | 3 journeys green in CI |
+| P8.5 | Coverage ≥ 80% gate + CI enforcement | CI fails under threshold |
+
+### P9 — Ops & observability (18–25 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P9.1 | Real health (DB + R2) + post-deploy smoke script | Health 503 on dependency failure |
+| P9.2 | Structured logs + redaction audit | No secrets/PII in logs |
+| P9.3 | Error tracking (PD-01 decision) | Frontend + backend errors visible |
+| P9.4 | Backup/restore + R2 lifecycle runbook | Restore drill documented + verified |
+| P9.5 | OpenAPI spec + Swagger UI | Spec matches routes |
+
+### P10 — Final QA & go-live (15–22 h)
+
+| ID | Chunk | DoD |
+|---|---|---|
+| P10.1 | Performance: 10 MB ≤ 10 s, 50 MB ≤ 60 s | Documented benchmark run |
+| P10.2 | Accessibility + responsive re-audit | WCAG AA re-check passed |
+| P10.3 | Full regression + `npm audit` + security scan | 0 high/critical |
+| P10.4 | TRD traceability matrix statuses updated | Implemented + Passed recorded |
+| P10.5 | Stub cleanup (104 files) + repo tidy | No dead `export {}` files |
+
+**Totals:** ~220–300 AI hours · full compliance 6–8 weeks (1 agent) · MVP path (P0+P1+P2+P4+P5.1–P5.3+P6+P8.2+P9.1+P10.1/P10.3) ≈ 110–145 h → 3–4 weeks.
+
+### Phase 9 — Execution Protocol (work NOT started; waiting for owner go-ahead)
+
+**Start rule:** No chunk starts until the owner explicitly says "start". First chunk is always **P0.1**. Never begin at P3/P6 directly.
+
+**Owner inputs required before/at P0:**
+
+| Input / decision | Needed for | Status |
+|---|---|---|
+| "start" signal | P0.1 | ⏳ waiting |
+| `MONGODB_URI` (test + prod) | P0.2, P1 | ⏳ |
+| R2 keys + bucket | P2 | ⏳ |
+| Google OAuth ID + secret + redirect | live login verification | ⏳ |
+| Email provider choice + keys | P7.4 admin recovery | ⏳ |
+| Approve `@aws-sdk/client-s3` (+ presigner) | P2 | ⏳ |
+| Approve Playwright | P8.4 | ⏳ |
+| PD-01 monitoring tool, PD-02 backup policy | P9.3, P9.4 | ⏳ |
+| MVP-first ya full-compliance-first | order of work | ⏳ |
+
+**Per-chunk loop (strict):**
+1. Read `STATE.md` + the chunk's PRD/TRD section.
+2. Mark chunk `in_progress`; touch only that chunk's files.
+3. Implement + add/adjust tests.
+4. Run targeted tests, then `npm test` if shared code changed.
+5. Mark `[x]` in this file with the test result.
+6. One chunk per turn; never batch unrelated chunks.
+
+**Phase gates (next phase starts only if gate passes):**
+
+| Gate | Pass condition |
+|---|---|
+| G0 | App boots with env validation; Mongo connected; unified errors; CI green |
+| G1 | All user/history/conversion data survives restart; quota enforced |
+| G2 | Real R2 round-trip; delete retry; temp cleanup |
+| G3 | Fixture round-trip equality (dates/formulas/merges/styles/BSON/.xls) |
+| G4 | Verification real (no hardcoded %); mismatch blocks "verified" |
+| G5 | Job survives invocation; timeout + cancel correct |
+| G6 | IDOR/CSRF/rate-limit/session tests pass |
+| G7 | Consent/reports/audit/recovery end-to-end |
+| G8 | ≥80% coverage; E2E green; CI enforces |
+| G9 | Health real; logs redacted; backup runbook verified |
+| G10 | Perf targets met; 0 high/critical; go-live checklist signed |
+
+**Execution order:** P0 → P1 → P2 → P4 → P5 → P3 → P6 → P7 → P8 → P9 → P10.
+(P3 conversion deep-work ko P4/P5 ke baad rakha gaya hai kyunki verification ke bina usko measure nahi kar sakte.)
+
+**Optional parallel mode:** only after G1. Agent A: P2 → P3 → P5. Agent B: P6 → P7 → P8 tests. Do agents same file/port/singleton pe ek saath kaam nahi karenge; har gate ke baad merge + full test.
+
+**Stop conditions (agent must stop and ask):** missing credential, same test failing twice, PRD ambiguity (BSON sidecar, retention, email provider), any need for a new dependency, any destructive/file-delete action.
+
+**Do not touch:** git commands, production data, real user files, `docs/` source-of-truth text without approval.
 
 ---
 
@@ -61,7 +405,7 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 - [x] 5.1 Backend APIs: history list with metadata stats (totals, verification rate, storage vault), stored original/output download + delete endpoints, account profile/session/storage, re-authentication, and self-deletion guarded by exact phrase + consent + fresh re-auth (5-minute window). In-memory `fileVault` registry enforces the 1 GB quota; registered-user originals are retained while guest originals purge; JSON memory outputs registered per job. History metadata is decoupled from physical files (deleting records keeps vault objects).
 - [x] 5.2 Figma sign-in: `/login` renders a blank full-screen shell (no navbar/footer/max-width), mock Google flow when OAuth is unconfigured, admin email/password via bcrypt with 5-failure/15-minute lockout, session mirror in sessionStorage, and error/lockout banners.
 - [x] 5.3 History (Figma `history_2` light layout): registered-vault breadcrumb + R2 endpoint line, title, 4 stat cards (Total Archive Jobs, R2 Vault Objects, Retention Rule, Output Verification with integrity progress bar), search + format/status filters + refresh, custom table (source/timestamp, direction/mode, dataset scale, status/verification, stored objects, actions), right-side details drawer with revision status, metadata grid, stored physical files and downloads, per-row actions (download output/original, delete output/original, delete entry, cancel), pagination (10/25/50, hidden when empty), Figma retention note, and clear-complete-history. 15s silent polling while visible; toasts + Radix confirm dialogs for destructive actions.
-- [x] 5.4 Account screen: identity card (Google-linked/password-managed, read-only name/email with lock), session management with "Active Now" + sign out of current device, R2 usage donut + used/quota + originals/converted tiles + no-auto-expiry note, and danger zone self-deletion dialog with assets-to-shred list, step 1 re-auth (Verified badge), step 2 exact phrase + consent checkbox, disabled-delete logic, and server error display. Admin accounts hide the danger zone.
+- [x] 5.4 Account screen: identity card (Google-linked/password-managed, read-only name/email with lock), multi-device session management (current + other device sessions with device name/last active, per-device revoke, sign out all other devices, "Active Now" + sign out of current device), R2 usage donut + used/quota + originals/converted tiles + no-auto-expiry note, and danger zone self-deletion dialog with assets-to-shred list, step 1 re-auth (Verified badge), step 2 exact phrase + consent checkbox, disabled-delete logic, and server error display. Admin accounts hide the danger zone.
 - [x] 5.5 AuthGuard + navbar wiring: server `GET /api/auth/me` check with `<Navigate>` redirect, `/account` guarded, Account links added to desktop nav, mobile drawer, and the account dropdown.
 - [x] 5.6 Verification: `vite build` passes; Vitest backend 14/14 and frontend 4/4. Live CDP run covered guard redirect, mock Google sign-in, two registered conversions, history rows/columns/filters/drawer/downloads/delete-output/delete-original/delete-entry/clear-history, vault survival after history clear, account storage and tiles, deletion modal re-auth + phrase + server 400 on wrong phrase, sign out + guard, and 390px mobile history/account with no horizontal overflow and zero console errors. Polish fixes: account mobile grid min-content overflow (`grid-cols-1`), donut `<0.1%` label for tiny non-zero usage, hidden pagination on empty history, verification stat card now shows an integrity bar instead of duplicated storage bytes.
 - Deviations to review: re-authentication is a mock Google confirmation in dev (real OAuth requires credentials); a successful final account deletion was intentionally not executed in verification (wrong-phrase 400 and all preconditions verified; dev account preserved). Self-deletion UI is hidden for admin accounts. Output verification is derived from the converter's integrity score/verification coverage, not a stored CRC64/SHA-256 checksum field, so the card reads "Integrity verified". JSON outputs are held in memory (`memory:<jobId>`) rather than on disk. Jobs/history/vault are in-memory and wiped by backend restarts. Admin lockout management/UI remains Phase 6 scope.
@@ -112,7 +456,8 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 - Root `npm run build` builds the frontend only (`node src/server.js` needs no build); Vercel runs `npm run build --workspace=frontend`.
 - Vercel: root project serves the frontend and `/api/*` functions from `api/` (single entry `api/index.js`; nested paths routed by the `/api/:path*` rewrite). Production requires real `GOOGLE_CLIENT_ID`, `ADMIN_EMAIL` + bcrypt `ADMIN_PASSWORD_HASH`, `MONGODB_URI` (sessions), and `CORS_ORIGIN` including `https://fazaldataconverter.vercel.app` — otherwise mock sign-in returns 503 by design and same-origin POSTs are rejected by the CORS allowlist. Temp files go to `/tmp/fazal-storage`.
 - Vercel routing facts (verified against the live deployment): static files win over `rewrites`; `/api/index` reaches a function but nested paths such as `/api/health` do not, because a `[...path].js` rest-segment is a Next.js convention, not a catch-all in a plain `api/` folder. Root `vercel.json` therefore adds `{ "source": "/api/:path*", "destination": "/api" }` before the SPA fallbacks so every Express route reaches `api/index.js` with its original path. Root `package.json` is `"type": "module"` so Vercel loads the ESM entry natively instead of compiling it to CommonJS.
-- Known gap (production user sign-in): `authApi.googleLogin` uses the dev mock when `VITE_GOOGLE_CLIENT_ID` is unset; with a real client ID it navigates (GET) to `/api/auth/google`, which is POST-only, and no Google Identity Services flow is implemented yet. Real user Google login needs GIS credential wiring before it can work in production; admin login needs no GIS.
+- Multi-device sessions: sign-in stamps `sid`/device/IP/last-seen into the express-session; `GET /api/account/sessions` reads the user's sessions back through `req.sessionStore.all()` (MemoryStore in dev, MongoStore in production), `DELETE /api/account/sessions/:sid` and `POST /api/account/sessions/revoke-others` destroy them (the current session must use `/api/auth/logout`), and account self-deletion revokes all other sessions.
+- Production Google sign-in uses the OAuth 2.0 redirect flow: `GET /api/auth/google` stores a state token in the session and redirects to Google consent; `GET /api/auth/google/callback` validates state, exchanges the code, verifies the ID token, reuses the same user upsert/session path, then returns to `/login?auth=success&returnTo=...` (errors return `/login?auth_error=...`). Requires `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and a registered redirect URI (`GOOGLE_CALLBACK_URL` or `<api-origin>/api/auth/google/callback`); set `VITE_GOOGLE_CLIENT_ID` so the frontend uses the redirect flow instead of the dev mock.
 - `.github/workflows/ci.yml` runs on push to `main`/`fazal` and on PRs (Node 20 + 22): install, frontend build, `npm test`. Vercel deploys from the same GitHub repo independently of CI.
 - Lockfiles were generated on Windows and list only win32 native optional packages (npm/cli#4828), so Linux builds (Vercel + CI) install with `npm install --package-lock=false --include=dev` to resolve `@rollup/rollup-linux-x64-gnu` / `@esbuild/linux-x64` fresh. `--include=dev` is required because Vercel installs with `NODE_ENV=production`, which otherwise skips Vite. Long-term fix: regenerate `package-lock.json` on Linux and commit it, then remove the override.
 - Vercel's npm (v12+) blocks dependency install scripts by default; root `package.json` has `allowScripts: { "bcrypt": true }` so bcrypt's native build is approved, and `installCommand` ends with `npm rebuild bcrypt` because approval alone does not build an already-blocked install. Do NOT add `NODE_ENV` as a Vercel project env var — it is set automatically and breaks dev-dependency installation. Missing bcrypt bindings make every API invocation fail with `FUNCTION_INVOCATION_FAILED`, since `bcrypt` is imported at module scope in `auth.routes.js`.

@@ -26,6 +26,14 @@ export function identifyUser(req, res, next) {
     req.userId = String(user.id);
     req.userRole = user.role || 'registered';
     req.isAuthenticated = true;
+
+    // Keeps the multi-device session list fresh without writing to MongoStore
+    // on every single request.
+    if (!req.session.sid) req.session.sid = req.sessionID;
+    const lastSeen = req.session.lastSeenAt ? new Date(req.session.lastSeenAt).getTime() : 0;
+    if (!lastSeen || Date.now() - lastSeen > 60 * 1000) {
+      req.session.lastSeenAt = new Date().toISOString();
+    }
   } else {
     req.userId = null;
     req.userRole = 'guest';

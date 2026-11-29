@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { Navbar } from '@/components/layout/Navbar.jsx';
 import { Footer } from '@/components/layout/Footer.jsx';
@@ -16,6 +17,8 @@ import { AdminGuard } from '@/modules/admin/AdminGuard.jsx';
 import { LoginPage } from '@/modules/auth/LoginPage.jsx';
 import { AuthGuard } from '@/modules/auth/AuthGuard.jsx';
 import { AboutPage } from '@/components/common/AboutPage.jsx';
+import { PrivacyPage } from '@/components/common/PrivacyPage.jsx';
+import { TermsPage } from '@/components/common/TermsPage.jsx';
 import { AccountPage } from '@/modules/account/AccountPage.jsx';
 import { HeroSection } from '@/components/common/HeroSection.jsx';
 import { SecondarySection } from '@/components/common/SecondarySection.jsx';
@@ -26,25 +29,35 @@ import { HistorySection } from '@/components/common/HistorySection.jsx';
 import { Toaster } from '@/components/ui/toaster.jsx';
 import { TooltipProvider } from '@/components/ui/tooltip.jsx';
 import { SeoManager } from '@/app/SeoManager.jsx';
+import { MotionProvider } from '@/motion/MotionProvider.jsx';
 
 function HomePage() {
   return (
-    <>
+    <div className="flex flex-col gap-14 sm:gap-20 lg:gap-24">
       <HeroSection />
       <SecondarySection />
       <AnswerSection />
       <ConversionMatrixSection />
       <FaqSection />
       <HistorySection />
-    </>
+    </div>
   );
 }
 
 export function AppShell() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   // Figma sign_in uses shell-type=web_blank — no navbar/footer, full-bleed canvas.
   // The admin console also owns its 100%-height sidebar shell on /admin/*.
   const isBlank = pathname === '/login' || pathname.startsWith('/admin');
+
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [pathname, hash]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -65,6 +78,8 @@ export function AppShell() {
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/about" element={<AboutPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="/converter" element={<ConverterPage />} />
           <Route path="/converter/progress/:jobId" element={<ConversionProgress />} />
           <Route path="/converter/error/:jobId" element={<ErrorReport />} />
@@ -109,7 +124,11 @@ export function AppShell() {
 }
 
 export function AppProviders({ children }) {
-  return <TooltipProvider delayDuration={200}>{children}</TooltipProvider>;
+  return (
+    <MotionProvider>
+      <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+    </MotionProvider>
+  );
 }
 
 export default function App() {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -23,6 +23,16 @@ const SUPPORTED_FORMATS = [
   { label: 'BSON', className: 'bg-brand-secondary-soft text-brand-secondary-dark' },
   { label: 'JS', className: 'bg-accent-pink-soft text-accent-pink-dark' },
 ];
+
+const OAUTH_ERROR_MESSAGES = {
+  not_configured: 'Google sign-in is not configured for this deployment. Please contact the administrator.',
+  access_denied: 'Google sign-in was cancelled. Please try again.',
+  invalid_state: 'The Google sign-in session expired. Please try again.',
+  auth_failed: 'Google sign-in could not be verified. Please try again.',
+  maintenance: 'The service is temporarily under maintenance. Please try again later.',
+  account_suspended: 'This account has been suspended by the administrator.',
+  account_deleted: 'This account has been permanently removed.',
+};
 
 function GoogleMark() {
   return (
@@ -120,12 +130,58 @@ export function LoginPage() {
 
   const registeredRedirect = location.state?.from || '/converter';
 
+  // The OAuth callback lands back here with either auth=success or auth_error.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const outcome = params.get('auth');
+    const errorCode = params.get('auth_error');
+
+    if (!outcome && !errorCode) return undefined;
+
+    if (errorCode) {
+      setError(OAUTH_ERROR_MESSAGES[errorCode] || 'Google sign-in could not be completed. Please try again.');
+      return undefined;
+    }
+
+    const requested = params.get('returnTo');
+    const returnTo = requested && requested.startsWith('/') && !requested.startsWith('//')
+      ? requested
+      : authApi.getStoredReturnTo();
+
+    let cancelled = false;
+    setGoogleLoading(true);
+
+    authApi
+      .getCurrentUser()
+      .then((result) => {
+        if (cancelled) return;
+        if (result?.success) {
+          authApi.clearStoredReturnTo();
+          navigate(returnTo, { replace: true });
+        } else {
+          setError('Google sign-in could not be completed. Please try again.');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError('Google sign-in could not be completed. Please try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setGoogleLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [location.search, navigate]);
+
   async function handleGoogleLogin() {
     setError('');
     setGoogleLoading(true);
     try {
-      const result = await authApi.googleLogin();
+      const result = await authApi.googleLogin(registeredRedirect);
+      if (result?.redirecting) return;
       if (result?.success) {
+        authApi.clearStoredReturnTo();
         navigate(registeredRedirect, { replace: true });
       } else {
         setError('Google sign-in could not be completed. Please try again.');

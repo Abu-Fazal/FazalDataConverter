@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -31,8 +32,21 @@ import {
 import { HistoryTable } from '@/modules/history/HistoryList.jsx';
 import { HistoryDetailsDrawer } from '@/modules/history/HistoryDetails.jsx';
 import { cn } from '@/components/ui/utils.js';
+import { StaggerItem } from '@/motion/Reveal.jsx';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { fadeUp, staggerContainer } from '@/motion/variants.js';
 import { isActiveStatus } from '@/modules/history/history.format.js';
 import { historyApi } from '@/modules/history/history.api.js';
+
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All States' },
@@ -87,12 +101,29 @@ const CONFIRM_COPY = {
   },
 };
 
-function StatCard({ label, icon: Icon, tone, value, hint, progress }) {
+function StatCard({ label, icon: Icon, tone, accent = 'bg-gradient-brand', value, hint, progress }) {
   return (
-    <div className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card">
+    <StaggerItem
+      variants={fadeUp}
+      whileHover={{ y: -4 }}
+      className="group relative overflow-hidden rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card transition-[border-color,box-shadow] duration-300 hover:border-brand-primary-border hover:shadow-card-hover"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100',
+          accent,
+        )}
+      />
       <div className="flex items-center justify-between gap-2">
         <span className="text-label-md text-text-secondary">{label}</span>
-        <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg', tone)} aria-hidden="true">
+        <span
+          className={cn(
+            'flex h-8 w-8 items-center justify-center rounded-lg transition-transform duration-300 group-hover:scale-110',
+            tone,
+          )}
+          aria-hidden="true"
+        >
           <Icon className="h-4 w-4" />
         </span>
       </div>
@@ -107,13 +138,13 @@ function StatCard({ label, icon: Icon, tone, value, hint, progress }) {
           aria-valuenow={Math.round(progress)}
         >
           <div
-            className="h-full rounded-full bg-gradient-brand"
+            className="h-full rounded-full bg-gradient-progress transition-[width] duration-700 ease-out"
             style={{ width: `${Math.min(100, Math.max(0, progress))}%` }}
           />
         </div>
       ) : null}
       <p className="mt-0.5 text-label-sm text-text-muted">{hint}</p>
-    </div>
+    </StaggerItem>
   );
 }
 
@@ -315,54 +346,75 @@ export function UserHistory() {
         : confirmCopy?.description;
 
   return (
-    <section aria-labelledby="history-heading" className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider text-text-muted">
-            <span className="rounded bg-brand-primary-soft px-1.5 py-0.5 font-bold text-brand-primary">02</span>
-            <span>Conversion Archive</span>
-            <span className="rounded-full border border-brand-primary-border bg-brand-primary-surface px-2 py-0.5 font-semibold tracking-normal text-brand-primary-deep">
-              Registered Vault
-            </span>
-            <span className="flex items-center gap-1 normal-case tracking-normal text-text-secondary">
-              <ShieldCheck className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
-              Cloudflare R2 Encrypted Endpoint (TRD §4.1)
-            </span>
+    <m.section
+      aria-labelledby="history-heading"
+      data-motion
+      initial="hidden"
+      animate="visible"
+      variants={pageContainer}
+      className="space-y-6"
+    >
+      <m.div
+        variants={pageItem}
+        className="relative isolate overflow-hidden rounded-2xl border border-border-subtle bg-gradient-lavender p-5 sm:p-6 lg:p-7"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-brand-primary/10 blur-3xl"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-28 left-1/3 h-56 w-56 rounded-full bg-accent-pink/10 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-label-sm uppercase tracking-wider text-text-muted">
+              <span className="rounded bg-brand-primary-soft px-1.5 py-0.5 font-bold text-brand-primary">02</span>
+              <span>Conversion Archive</span>
+              <span className="rounded-full border border-brand-primary-border bg-brand-primary-surface px-2 py-0.5 font-semibold tracking-normal text-brand-primary-deep">
+                Registered Vault
+              </span>
+              <span className="flex items-center gap-1 normal-case tracking-normal text-text-secondary">
+                <ShieldCheck className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
+                Cloudflare R2 Encrypted Endpoint (TRD §4.1)
+              </span>
+            </div>
+            <h1 id="history-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
+              Conversion History &amp; File Management
+            </h1>
+            <p className="max-w-2xl text-body-md text-text-secondary">
+              Inspect past transformations, download original or converted artifacts, and manage stored file
+              lifecycles independently.
+            </p>
           </div>
-          <h1 id="history-heading" className="text-headline-lg font-bold tracking-tight text-text-primary">
-            Conversion History &amp; File Management
-          </h1>
-          <p className="max-w-2xl text-body-md text-text-secondary">
-            Inspect past transformations, download original or converted artifacts, and manage stored file
-            lifecycles independently.
-          </p>
-        </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            disabled={entries.length === 0}
-            onClick={() => setConfirm({ type: 'clear' })}
-            className="border-error-border text-error-text hover:bg-error-bg"
-          >
-            <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-            Clear Complete History
-          </Button>
-          <Button
-            onClick={() => navigate('/converter')}
-            className="bg-gradient-brand text-text-inverse shadow-sm hover:bg-gradient-brand-hover"
-          >
-            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-            New Conversion
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <Button
+              variant="outline"
+              disabled={entries.length === 0}
+              onClick={() => setConfirm({ type: 'clear' })}
+              className="border-error-border text-error-text transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-error-bg hover:shadow-card active:translate-y-0"
+            >
+              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              Clear Complete History
+            </Button>
+            <Button
+              onClick={() => navigate('/converter')}
+              className="bg-gradient-brand text-text-inverse shadow-sm transition-[background-image,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-gradient-brand-hover hover:shadow-brand-ambient active:translate-y-0"
+            >
+              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+              New Conversion
+            </Button>
+          </div>
         </div>
-      </div>
+      </m.div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <m.div variants={staggerContainer(0.06)} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total Archive Jobs"
           icon={History}
           tone="bg-brand-primary-soft text-brand-primary"
+          accent="bg-gradient-brand"
           value={(stats?.total ?? entries.length).toLocaleString('en-US')}
           hint="Records"
         />
@@ -370,6 +422,7 @@ export function UserHistory() {
           label="R2 Vault Objects"
           icon={Cloud}
           tone="bg-brand-secondary-soft text-brand-secondary"
+          accent="bg-gradient-violet-pink"
           value={storage.objectCount.toLocaleString('en-US')}
           hint={`${storage.outputCount} converted · ${storage.originalCount} originals`}
         />
@@ -377,6 +430,7 @@ export function UserHistory() {
           label="Retention Rule"
           icon={Shield}
           tone="bg-success-bg text-success-text"
+          accent="bg-gradient-indigo-cyan"
           value="Indefinite"
           hint="Registered vault storage"
         />
@@ -384,13 +438,17 @@ export function UserHistory() {
           label="Output Verification"
           icon={CheckCircle2}
           tone="bg-info-bg text-info-text"
+          accent="bg-gradient-brand"
           value={`${stats?.verificationRate ?? 0}%`}
           hint="Integrity verified"
           progress={stats?.verificationRate ?? 0}
         />
-      </div>
+      </m.div>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card md:flex-row md:items-center">
+      <m.div
+        variants={pageItem}
+        className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card transition-[border-color,box-shadow] duration-300 focus-within:border-brand-primary-border focus-within:shadow-card-hover hover:shadow-card-hover md:flex-row md:items-center"
+      >
         <div className="md:flex-1">
           <Input
             type="search"
@@ -433,29 +491,34 @@ export function UserHistory() {
             onClick={() => load({ silent: true })}
             disabled={refreshing}
             aria-label="Refresh history"
-            className="shrink-0"
+            className="shrink-0 transition-[color,border-color,background-color] duration-200 hover:border-brand-primary-border hover:bg-brand-primary-soft hover:text-brand-primary"
           >
             <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} aria-hidden="true" />
             <span className="ml-2 hidden sm:inline">Refresh</span>
           </Button>
         </div>
-      </div>
+      </m.div>
 
-      <HistoryTable
-        entries={filteredEntries}
-        hasFilters={hasFilters}
-        onResetFilters={resetFilters}
-        onOpen={setSelectedId}
-        onDownloadOutput={handleDownloadOutput}
-        onDownloadOriginal={handleDownloadOriginal}
-        onDeleteOutput={(entry) => setConfirm({ type: 'output', entry })}
-        onDeleteOriginal={(entry) => setConfirm({ type: 'original', entry })}
-        onDeleteEntry={requestDeleteEntry}
-        onCancel={(entry) => setConfirm({ type: 'cancel', entry })}
-        busyKey={busyKey}
-      />
+      <m.div variants={pageItem}>
+        <HistoryTable
+          entries={filteredEntries}
+          hasFilters={hasFilters}
+          onResetFilters={resetFilters}
+          onOpen={setSelectedId}
+          onDownloadOutput={handleDownloadOutput}
+          onDownloadOriginal={handleDownloadOriginal}
+          onDeleteOutput={(entry) => setConfirm({ type: 'output', entry })}
+          onDeleteOriginal={(entry) => setConfirm({ type: 'original', entry })}
+          onDeleteEntry={requestDeleteEntry}
+          onCancel={(entry) => setConfirm({ type: 'cancel', entry })}
+          busyKey={busyKey}
+        />
+      </m.div>
 
-      <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-app p-4 lg:flex-row lg:items-center lg:justify-between">
+      <m.div
+        variants={pageItem}
+        className="flex flex-col gap-3 rounded-xl border border-brand-primary-border bg-gradient-lavender p-4 lg:flex-row lg:items-center lg:justify-between"
+      >
         <p className="flex items-start gap-2 text-body-sm text-text-secondary">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />
           <span>
@@ -467,7 +530,7 @@ export function UserHistory() {
         <Badge variant="info" className="self-start whitespace-nowrap">
           Cloudflare R2 Native
         </Badge>
-      </div>
+      </m.div>
 
       <HistoryDetailsDrawer
         entry={selectedEntry}
@@ -502,6 +565,6 @@ export function UserHistory() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+    </m.section>
   );
 }

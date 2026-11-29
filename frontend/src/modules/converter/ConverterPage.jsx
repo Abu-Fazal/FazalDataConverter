@@ -1,21 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertCircle,
+  ArrowRight,
   Braces,
+  Check,
   CheckCircle2,
   Code2,
   Database,
   FileSpreadsheet,
-  FileText,
   Loader2,
   Monitor,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   Table2,
-  X,
+  Trash2,
+  UploadCloud,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,6 +33,9 @@ import { ConsentModal } from '@/modules/converter/ConsentModal.jsx';
 import { BrowserFallbackConsent } from '@/modules/converter/BrowserFallbackConsent.jsx';
 import { SheetSelectorModal } from '@/modules/converter/SheetSelector.jsx';
 import { OutputReview } from '@/modules/converter/ConversionResult.jsx';
+import { Reveal, Stagger } from '@/motion/Reveal.jsx';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { fadeUp } from '@/motion/variants.js';
 import {
   createJob,
   discardUpload,
@@ -112,15 +120,46 @@ function cellSignal(header, value, type) {
   return null;
 }
 
-function StepHeading({ step, title, badge }) {
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
+
+const FILE_TYPE_STYLES = {
+  sheet: { icon: FileSpreadsheet, className: 'bg-success-bg text-success-text' },
+  json: { icon: Braces, className: 'bg-brand-primary-soft text-brand-primary' },
+  js: { icon: Code2, className: 'bg-warning-bg text-warning-text' },
+  bson: { icon: Database, className: 'bg-accent-cyan-soft text-accent-cyan-dark' },
+};
+
+function fileTypeStyle(name = '') {
+  const ext = extensionOf(name);
+  if (['xlsx', 'xls', 'xlsm'].includes(ext)) return FILE_TYPE_STYLES.sheet;
+  if (ext === 'json') return FILE_TYPE_STYLES.json;
+  if (ext === 'js') return FILE_TYPE_STYLES.js;
+  return FILE_TYPE_STYLES.bson;
+}
+
+function StepHeading({ step, title, hint, id }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <span className="flex h-7 min-w-7 items-center justify-center rounded-md bg-brand-primary-soft px-1.5 text-label-md font-semibold text-brand-primary-deep">
-        {step}
+    <div className="flex flex-col gap-3 border-b border-border-subtle pb-4 sm:flex-row sm:items-center">
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-brand text-label-lg font-semibold text-white shadow-sm">
+          {step}
+        </span>
+        <div>
+          <h2 id={id} className="text-headline-sm text-text-primary">{title}</h2>
+          {hint && <p className="mt-0.5 text-body-sm text-text-muted">{hint}</p>}
+        </div>
+      </div>
+      <span className="hidden shrink-0 items-center rounded-full border border-border-subtle bg-surface-secondary px-2.5 py-1 text-label-sm uppercase tracking-wider text-text-muted sm:ml-auto sm:inline-flex">
+        Step {step}
       </span>
-      <h2 className="text-headline-sm text-text-primary">{title}</h2>
-      <span className="text-label-md text-text-muted">Step {step}</span>
-      {badge}
     </div>
   );
 }
@@ -459,145 +498,277 @@ export function ConverterPage() {
 
   const runDisabled = !file || uploading || processing || specificSelectionInvalid;
   const runLabel = engine === 'browser' ? 'Run Browser Conversion' : 'Run Precision Conversion';
+  const fileType = file ? fileTypeStyle(file.name) : FILE_TYPE_STYLES.bson;
+  const TypeIcon = fileType.icon;
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <p className="text-label-md uppercase tracking-[0.12em] text-brand-primary">
-            Precision Conversion Workspace
-          </p>
-          <h1 className="mt-1 text-display-lg-mobile text-text-primary lg:text-display-lg">
-            Converter
-          </h1>
-          <p className="mt-2 max-w-2xl text-body-md text-text-secondary">
-            Convert Excel, JSON, BSON and static JavaScript data with deterministic validation.
-            Maximum input size is 50 MB per file.
-          </p>
+      <m.section
+        data-motion
+        initial="hidden"
+        animate="visible"
+        variants={pageContainer}
+        aria-labelledby="converter-heading"
+        className="relative isolate overflow-hidden rounded-2xl border border-border-subtle bg-gradient-lavender px-5 py-8 sm:px-8 sm:py-10"
+      >
+        <div className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+          <div className="absolute -left-24 -top-28 h-64 w-64 rounded-full bg-brand-primary/10 blur-3xl" />
+          <div className="absolute -bottom-32 right-0 h-72 w-72 rounded-full bg-accent-pink/10 blur-3xl" />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="processing" dot>50 MB max</Badge>
-          <Badge variant="success" dot>Data only mode</Badge>
-          <Badge variant="neutral">No macros executed</Badge>
-        </div>
-      </header>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Conversion direction">
-        {DIRECTIONS.map((item) => {
-          const selected = item.id === direction;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => handleDirectionChange(item.id)}
-              disabled={processing}
-              className={`flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
-                selected
-                  ? 'border-brand-primary bg-brand-primary-soft shadow-brand-ambient'
-                  : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:bg-surface-secondary'
-              }`}
+        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
+          <div>
+            <m.p
+              variants={pageItem}
+              className="text-label-md uppercase tracking-[0.12em] text-brand-primary"
             >
-              <span
-                className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-                  selected ? 'bg-brand-primary text-text-inverse' : 'bg-surface-secondary text-text-secondary'
+              Conversion workspace
+            </m.p>
+            <m.h1
+              id="converter-heading"
+              variants={pageItem}
+              className="mt-2 text-display-lg-mobile text-text-primary lg:text-display-lg"
+            >
+              Convert files in{' '}
+              <span className="bg-gradient-brand bg-clip-text text-transparent">three clear steps</span>
+            </m.h1>
+            <m.p
+              variants={pageItem}
+              className="mt-3 max-w-xl text-body-md leading-relaxed text-text-secondary"
+            >
+              Upload a file, choose what you want back, and convert. Every file is validated
+              first, so you always know what will happen before you run it. Maximum input is
+              50 MB.
+            </m.p>
+            <m.div variants={pageItem} className="mt-4 flex flex-wrap items-center gap-2">
+              <Badge variant="processing" dot>50 MB max</Badge>
+              <Badge variant="success" dot>Data only mode</Badge>
+              <Badge variant="neutral">No macros executed</Badge>
+            </m.div>
+          </div>
+
+          <m.ol
+            variants={pageItem}
+            aria-label="How the converter works"
+            className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1"
+          >
+            {[
+              { icon: UploadCloud, title: 'Upload a file', text: 'Excel, JSON, BSON or static JS' },
+              { icon: SlidersHorizontal, title: 'Set your options', text: 'Output format and worksheets' },
+              { icon: Zap, title: 'Convert and download', text: 'Validated, verified output' },
+            ].map((flow, index) => (
+              <li
+                key={flow.title}
+                className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-primary/85 p-3 backdrop-blur"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary">
+                  <flow.icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-label-lg font-semibold text-text-primary">
+                    {index + 1}. {flow.title}
+                  </p>
+                  <p className="text-body-sm text-text-muted">{flow.text}</p>
+                </div>
+              </li>
+            ))}
+          </m.ol>
+        </div>
+      </m.section>
+
+      <Reveal as="section" aria-labelledby="direction-heading">
+        <div>
+          <h2 id="direction-heading" className="text-headline-sm text-text-primary">
+            What do you want to convert?
+          </h2>
+          <p className="mt-0.5 text-body-sm text-text-secondary">
+            Pick a direction. The accepted file type updates automatically.
+          </p>
+        </div>
+        <Stagger
+          className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4"
+          role="group"
+          aria-label="Conversion direction"
+        >
+          {DIRECTIONS.map((item) => {
+            const selected = item.id === direction;
+            return (
+              <m.button
+                key={item.id}
+                variants={fadeUp}
+                whileHover={{ y: -3 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ duration: DURATION.base, ease: EASE }}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => handleDirectionChange(item.id)}
+                disabled={processing}
+                className={`group relative flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+                  selected
+                    ? 'border-brand-primary bg-gradient-lavender shadow-brand-ambient'
+                    : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
                 }`}
               >
-                <item.icon className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <span className={`text-label-lg ${selected ? 'text-brand-primary-deep' : 'text-text-primary'}`}>
-                {item.label}
-              </span>
-              <span className="text-body-sm text-text-muted">{item.description}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-        <StepHeading step="01" title="Source File Upload" />
-        {!file ? (
-          <Dropzone
-            onFileChange={handleFileChange}
-            accept={activeDirection.accept}
-            disabled={uploading || processing}
-          />
-        ) : (
-          <div className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-secondary p-4 sm:flex-row sm:items-center">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface-primary text-brand-primary">
-                <FileText className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="truncate text-label-lg text-text-primary">{file.name}</p>
-                  {uploading ? (
-                    <Badge variant="processing" dot pulse>Uploading</Badge>
-                  ) : (
-                    <Badge variant="success">
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                      {inspected?.origin === 'browser' ? 'Local copy' : 'Validated'}
-                    </Badge>
-                  )}
-                </div>
-                <p className="mt-0.5 text-body-sm text-text-muted">
-                  {formatSize(file.size)} •{' '}
-                  {inspected ? `${inspected.file.sheetCount} sheets • ` : ''}
-                  {inspected?.origin === 'browser' ? 'processed locally' : 'server validated'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="small"
-                  onClick={() => document.getElementById('converter-file-input')?.click()}
-                  disabled={uploading || processing}
+                {selected && (
+                  <span
+                    className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary text-white"
+                    aria-hidden="true"
+                  >
+                    <Check className="h-3 w-3" />
+                  </span>
+                )}
+                <span
+                  className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors duration-300 ${
+                    selected
+                      ? 'bg-gradient-brand text-white shadow-sm'
+                      : 'bg-surface-secondary text-text-secondary group-hover:text-brand-primary'
+                  }`}
                 >
-                  Change
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  onClick={clearFile}
-                  disabled={uploading || processing}
-                  aria-label="Remove selected file"
+                  <item.icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <span
+                  className={`text-label-lg ${selected ? 'font-semibold text-brand-primary-deep' : 'text-text-primary'}`}
                 >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
+                  {item.label}
+                </span>
+                <span className="text-body-sm text-text-muted">{item.description}</span>
+              </m.button>
+            );
+          })}
+        </Stagger>
+      </Reveal>
 
-            <input
-              id="converter-file-input"
-              type="file"
+      <Reveal
+        as="section"
+        aria-labelledby="upload-heading"
+        className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-7"
+      >
+        <StepHeading
+          step="01"
+          title="Source file upload"
+          hint="Add one file, replace it with another, or remove it before converting."
+          id="upload-heading"
+        />
+        <div className="mt-5">
+          {!file ? (
+            <Dropzone
+              onFileChange={handleFileChange}
               accept={activeDirection.accept}
-              className="sr-only"
-              onChange={(event) => handleFileChange(event.target.files?.[0])}
+              disabled={uploading || processing}
             />
-
-            {(uploading || uploadPct > 0) && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-body-sm text-text-secondary">
-                  <span>{engine === 'browser' ? 'Reading workbook locally' : 'Uploading and inspecting'}</span>
-                  <span className="font-medium text-text-primary">{uploadPct}%</span>
+          ) : (
+            <div className="space-y-3">
+              <m.div
+                initial={{ opacity: 0, y: DISTANCE.sm }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: DURATION.base, ease: EASE }}
+                className="overflow-hidden rounded-xl border border-border-subtle bg-surface-secondary"
+              >
+                <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center">
+                  <span
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${fileType.className}`}
+                  >
+                    <TypeIcon className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-label-lg font-semibold text-text-primary">
+                        {file.name}
+                      </p>
+                      {uploading ? (
+                        <Badge variant="processing" dot pulse>Uploading</Badge>
+                      ) : (
+                        <Badge variant="success">
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                          {inspected?.origin === 'browser' ? 'Local copy' : 'Validated'}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 text-body-sm text-text-muted">
+                      {formatSize(file.size)} •{' '}
+                      {inspected ? `${inspected.file.sheetCount} sheets • ` : ''}
+                      {inspected?.origin === 'browser' ? 'processed locally' : 'server validated'}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <m.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="medium"
+                        onClick={() => document.getElementById('converter-file-input')?.click()}
+                        disabled={uploading || processing}
+                        className="w-full rounded-lg border-border-strong transition-[background-color,border-color,color] duration-200 hover:border-brand-primary-border hover:bg-brand-primary-soft hover:text-brand-primary sm:w-auto"
+                      >
+                        <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Change file
+                      </Button>
+                    </m.div>
+                    <m.div whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="medium"
+                        onClick={clearFile}
+                        disabled={uploading || processing}
+                        className="w-full rounded-lg text-error-text transition-colors duration-200 hover:bg-error-bg hover:text-error-text sm:w-auto"
+                        aria-label="Remove selected file"
+                      >
+                        <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Remove file
+                      </Button>
+                    </m.div>
+                  </div>
                 </div>
-                <Progress value={uploadPct} aria-label="Upload and inspection progress" />
-              </div>
-            )}
-          </div>
-        )}
-      </section>
 
-      <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-        <StepHeading step="02" title="Conversion Options" />
+                {(uploading || uploadPct > 0) && (
+                  <div className="space-y-2 border-t border-border-subtle px-4 pb-4 pt-3">
+                    <div className="flex items-center justify-between text-body-sm text-text-secondary">
+                      <span>{engine === 'browser' ? 'Reading workbook locally' : 'Uploading and inspecting'}</span>
+                      <span className="font-medium text-text-primary">{uploadPct}%</span>
+                    </div>
+                    <Progress value={uploadPct} aria-label="Upload and inspection progress" />
+                  </div>
+                )}
+              </m.div>
 
-        <div className="grid gap-5 lg:grid-cols-2">
+              <p className="text-body-sm text-text-muted">
+                Choosing a new file replaces this one and starts a fresh validation.
+              </p>
+
+              <input
+                id="converter-file-input"
+                type="file"
+                accept={activeDirection.accept}
+                className="sr-only"
+                onChange={(event) => {
+                  const nextFile = event.target.files?.[0];
+                  handleFileChange(nextFile);
+                  event.target.value = '';
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </Reveal>
+
+      <Reveal
+        as="section"
+        aria-labelledby="options-heading"
+        className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-7"
+      >
+        <StepHeading
+          step="02"
+          title="Conversion options"
+          hint="Tell the converter exactly what output you want back."
+          id="options-heading"
+        />
+
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
           {direction === 'excel-json' && (
             <div>
-              <p className="mb-2 text-label-md uppercase tracking-wide text-text-muted">JSON mode selector</p>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <h3 className="text-label-md uppercase tracking-wide text-text-muted">Output format</h3>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
                 {[
                   {
                     id: 'normal',
@@ -611,33 +782,52 @@ export function ConverterPage() {
                     title: 'Workbook JSON',
                     detail: 'Preserves formulas, cell coordinates and styles',
                   },
-                ].map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={mode === option.id}
-                    onClick={() => setMode(option.id)}
-                    className={`rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
-                      mode === option.id
-                        ? 'border-brand-primary bg-brand-primary-soft'
-                        : 'border-border-subtle bg-surface-primary hover:bg-surface-secondary'
-                    }`}
-                  >
-                    <option.icon
-                      className={`h-5 w-5 ${mode === option.id ? 'text-brand-primary' : 'text-text-muted'}`}
-                      aria-hidden="true"
-                    />
-                    <p className="mt-2 text-label-lg text-text-primary">{option.title}</p>
-                    <p className="text-body-sm text-text-muted">{option.detail}</p>
-                  </button>
-                ))}
+                ].map((option) => {
+                  const selected = mode === option.id;
+                  return (
+                    <m.button
+                      key={option.id}
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.98 }}
+                      transition={{ duration: DURATION.base, ease: EASE }}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setMode(option.id)}
+                      className={`relative rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+                        selected
+                          ? 'border-brand-primary bg-gradient-lavender shadow-card'
+                          : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors duration-300 ${
+                          selected
+                            ? 'bg-gradient-brand text-white shadow-sm'
+                            : 'bg-surface-secondary text-text-muted'
+                        }`}
+                      >
+                        <option.icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <p className="mt-2 text-label-lg font-medium text-text-primary">{option.title}</p>
+                      <p className="text-body-sm text-text-muted">{option.detail}</p>
+                      {selected && (
+                        <span
+                          className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary text-white"
+                          aria-hidden="true"
+                        >
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </m.button>
+                  );
+                })}
               </div>
             </div>
           )}
 
           <div>
-            <p className="mb-2 text-label-md uppercase tracking-wide text-text-muted">Sheet selector</p>
-            <div className="rounded-xl border border-border-subtle p-4">
+            <h3 className="text-label-md uppercase tracking-wide text-text-muted">Worksheet scope</h3>
+            <div className="mt-2 rounded-xl border border-border-subtle bg-surface-secondary p-4">
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
@@ -645,6 +835,7 @@ export function ConverterPage() {
                   variant={sheetMode === 'all' ? 'default' : 'outline'}
                   onClick={() => setSheetMode('all')}
                   disabled={!canSelectSheets}
+                  className={sheetMode === 'all' ? 'rounded-lg bg-gradient-brand text-white' : 'rounded-lg bg-surface-primary'}
                 >
                   Entire workbook
                 </Button>
@@ -654,11 +845,13 @@ export function ConverterPage() {
                   variant={sheetMode === 'specific' ? 'default' : 'outline'}
                   onClick={() => setSheetMode('specific')}
                   disabled={!canSelectSheets}
+                  className={sheetMode === 'specific' ? 'rounded-lg bg-gradient-brand text-white' : 'rounded-lg bg-surface-primary'}
                 >
                   Specific sheets
                 </Button>
               </div>
-              <p className="mt-2 text-body-sm text-text-muted">
+              <p className="mt-3 flex items-center gap-1.5 text-body-sm text-text-muted">
+                <Table2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {canSelectSheets
                   ? `${sheetOptions.length} worksheet${sheetOptions.length === 1 ? '' : 's'} detected.`
                   : 'Worksheet selection is available for Excel inputs.'}
@@ -668,7 +861,7 @@ export function ConverterPage() {
                   type="button"
                   variant="outline"
                   size="small"
-                  className="mt-3"
+                  className="mt-3 rounded-lg border-brand-primary-border bg-surface-primary hover:bg-brand-primary-soft"
                   onClick={() => setSheetModalOpen(true)}
                 >
                   <Table2 className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -679,65 +872,85 @@ export function ConverterPage() {
           </div>
         </div>
 
-        <fieldset className="mt-5">
-          <legend className="mb-2 text-label-md uppercase tracking-wide text-text-muted">Processing engine</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
+        <fieldset className="mt-6">
+          <legend className="text-label-md uppercase tracking-wide text-text-muted">Processing engine</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <m.button
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              transition={{ duration: DURATION.base, ease: EASE }}
               type="button"
               aria-pressed={engine === 'server'}
               onClick={() => chooseEngine('server')}
-              className={`rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+              className={`rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
                 engine === 'server'
-                  ? 'border-brand-primary bg-brand-primary-soft'
-                  : 'border-border-subtle bg-surface-primary hover:bg-surface-secondary'
+                  ? 'border-brand-primary bg-gradient-lavender shadow-card'
+                  : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
               }`}
             >
               <div className="flex items-center gap-2">
-                <Server className="h-4 w-4 text-brand-primary" aria-hidden="true" />
-                <span className="text-label-lg text-text-primary">Server processing</span>
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    engine === 'server' ? 'bg-gradient-brand text-white' : 'bg-surface-secondary text-brand-primary'
+                  }`}
+                >
+                  <Server className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="text-label-lg font-medium text-text-primary">Server processing</span>
                 <Badge variant="processing" className="ml-auto px-2 py-0 text-[10px]">Default</Badge>
               </div>
-              <p className="mt-1 text-body-sm text-text-muted">
+              <p className="mt-2 text-body-sm text-text-muted">
                 Asynchronous job with progress, validation diagnostics and verified output.
               </p>
-            </button>
+            </m.button>
 
-            <button
+            <m.button
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              transition={{ duration: DURATION.base, ease: EASE }}
               type="button"
               aria-pressed={engine === 'browser'}
               onClick={() => chooseEngine('browser')}
               disabled={Boolean(file) && !fallbackEligibility.eligible}
-              className={`rounded-xl border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary disabled:cursor-not-allowed disabled:opacity-60 ${
                 engine === 'browser'
-                  ? 'border-brand-primary bg-brand-primary-soft'
-                  : 'border-border-subtle bg-surface-primary hover:bg-surface-secondary'
+                  ? 'border-brand-primary bg-gradient-lavender shadow-card'
+                  : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
               }`}
             >
               <div className="flex items-center gap-2">
-                <Monitor className="h-4 w-4 text-brand-primary" aria-hidden="true" />
-                <span className="text-label-lg text-text-primary">Browser fallback</span>
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    engine === 'browser' ? 'bg-gradient-brand text-white' : 'bg-surface-secondary text-brand-primary'
+                  }`}
+                >
+                  <Monitor className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="text-label-lg font-medium text-text-primary">Browser fallback</span>
                 {fallbackEligibility.eligible && (
                   <Badge variant="success" className="ml-auto px-2 py-0 text-[10px]">100% private</Badge>
                 )}
               </div>
-              <p className="mt-1 text-body-sm text-text-muted">
+              <p className="mt-2 text-body-sm text-text-muted">
                 {fallbackEligibility.eligible
                   ? 'Runs locally after explicit consent. Nothing is uploaded for this conversion.'
                   : fallbackEligibility.reason || 'Requires an eligible .xlsx file and Normal Data JSON mode.'}
               </p>
-            </button>
+            </m.button>
           </div>
         </fieldset>
 
-        <div className="mt-5 flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-secondary p-4 sm:flex-row sm:items-center">
-          <ShieldCheck className="h-5 w-5 shrink-0 text-success-dot" aria-hidden="true" />
+        <div className="mt-6 flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-secondary p-4 sm:flex-row sm:items-center">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success-bg text-success-text">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          </span>
           <p className="flex-1 text-body-sm text-text-secondary">
             Conversion starts only after consent. Read the{' '}
-            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/privacy">
               Privacy Policy
             </a>{' '}
             and{' '}
-            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/about#trust">
+            <a className="font-medium text-text-link underline-offset-4 hover:underline" href="/terms">
               Terms of Use
             </a>
             .{' '}
@@ -747,35 +960,57 @@ export function ConverterPage() {
               <span className="font-medium text-warning-text">First-conversion consent is required.</span>
             )}
           </p>
-          {hasConsent && <Badge variant="success">Consent on file</Badge>}
+          <Badge variant={hasConsent ? 'success' : 'warning'}>
+            {hasConsent ? 'Consent on file' : 'Consent required'}
+          </Badge>
         </div>
 
-        <div className="mt-5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="text-body-sm text-text-muted">
-            {overrideList.length > 0 && (
-              <span className="mr-3 inline-flex items-center gap-1 font-medium text-brand-primary">
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                {overrideList.length} inline correction{overrideList.length === 1 ? '' : 's'}
-              </span>
-            )}
-            {direction === 'excel-json' ? `${mode === 'normal' ? 'Normal data' : 'Workbook'} JSON` : activeDirection.label}
-            {' • '}
-            {engine === 'browser' ? 'Browser engine' : 'Server engine'}
+        <div className="mt-6 overflow-hidden rounded-xl border border-brand-primary-border bg-gradient-lavender p-4 sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-label-sm uppercase tracking-[0.12em] text-brand-primary">
+                You will get
+              </p>
+              <p className="mt-1 text-headline-sm text-text-primary">
+                {direction === 'excel-json'
+                  ? `${mode === 'normal' ? 'Normal Data JSON' : 'Workbook JSON'} output`
+                  : `${activeDirection.label} output`}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-text-secondary">
+                <span>{activeDirection.label}</span>
+                <span aria-hidden="true">•</span>
+                <span>{engine === 'browser' ? 'Browser engine' : 'Server engine'}</span>
+                {overrideList.length > 0 && (
+                  <>
+                    <span aria-hidden="true">•</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-brand-primary">
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      {overrideList.length} inline correction{overrideList.length === 1 ? '' : 's'}
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+            <m.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} className="w-full sm:w-auto">
+              <Button
+                type="button"
+                size="large"
+                className="w-full rounded-lg bg-gradient-brand px-6 font-semibold text-white shadow-brand-ambient transition-[background-image,box-shadow] duration-300 hover:bg-gradient-brand-hover hover:shadow-violet-ambient sm:w-auto"
+                onClick={executeRun}
+                disabled={runDisabled}
+              >
+                {processing || uploading ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Zap className="mr-2 h-4 w-4" aria-hidden="true" />
+                )}
+                {processing ? 'Starting conversion…' : runLabel}
+                {!runDisabled && !processing && (
+                  <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                )}
+              </Button>
+            </m.div>
           </div>
-          <Button
-            type="button"
-            size="large"
-            className="w-full bg-gradient-brand hover:bg-gradient-brand-hover sm:w-auto"
-            onClick={executeRun}
-            disabled={runDisabled}
-          >
-            {processing || uploading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Zap className="mr-2 h-4 w-4" aria-hidden="true" />
-            )}
-            {processing ? 'Starting conversion…' : runLabel}
-          </Button>
         </div>
 
         {errorMessage && (
@@ -784,17 +1019,24 @@ export function ConverterPage() {
             <span>{errorMessage}</span>
           </div>
         )}
-      </section>
+      </Reveal>
 
       {activePreview && (
-        <section ref={previewPanelRef} className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <section
+          ref={previewPanelRef}
+          aria-labelledby="preview-heading"
+          className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-7"
+        >
+          <div className="flex flex-col gap-3 border-b border-border-subtle pb-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-headline-sm text-text-primary">
-                  Pre-conversion Data Review &amp; Inline Editor
+              <p className="text-label-sm uppercase tracking-[0.12em] text-brand-secondary">
+                Optional review
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <h2 id="preview-heading" className="text-headline-sm text-text-primary">
+                  Check the data before converting
                 </h2>
-                <Badge variant="info">PRD §6.5</Badge>
+                <Badge variant="info">Inline editor</Badge>
               </div>
               <p className="mt-1 text-body-sm text-text-secondary">
                 Click any cell to edit values before conversion. Validation highlights update live.

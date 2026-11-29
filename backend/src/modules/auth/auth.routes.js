@@ -7,6 +7,14 @@ import { User } from './user.model.js';
 import { config } from '../../core/config/backend.config.js';
 import { adminStore, LOCKOUT_THRESHOLD } from '../admin/adminStore.js';
 import { logger } from '../../core/logger/logger.service.js';
+import { establishUserSession } from './auth.service.js';
+import { clientIp, createOAuthState, sanitizeReturnTo } from './auth.utils.js';
+import {
+  buildGoogleAuthUrl,
+  createOAuthClient,
+  googleRedirectUri,
+  isGoogleOAuthConfigured,
+} from './google-auth.service.js';
 
 function mockAuthAllowed() {
   return config.env !== 'production';
@@ -15,8 +23,55 @@ function mockAuthAllowed() {
 const router = express.Router();
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-function clientIp(req) {
-  return req.ip || req.socket?.remoteAddress || 'unknown';
+/** Returns 'suspended' | 'deleted' | null for a known registered email. */
+function blockedAccountStatus(email) {
+  const account = adminStore.findByEmail(email);
+  if (!account) return null;
+  if (account.status === 'suspended') return 'suspended';
+  if (account.status === 'deleted') return 'deleted';
+  return null;
+}
+
+async function findOrCreateGoogleUser(payload) {
+  if (mongoose.connection.readyState !== 1) {
+    // Offline dev mode: no DB connection, skip buffering and use a session-only user
+    return {
+      _id: 'mock_mongo_user_id',
+      email: payload.email,
+      name: payload.name,
+      avatarUrl: payload.picture,
+      role: 'registered',
+    };
+  }
+
+  try {
+    let user = await User.findOne({ email: payload.email });
+    if (!user) {
+      user = await User.create({
+        googleId: payload.sub,
+        email: payload.email,
+        name: payload.name || 'User',
+        avatarUrl: payload.picture || '',
+        role: 'registered',
+      });
+      logger.info('New registered user created via Google OAuth', { email: user.email });
+    }
+    return user;
+  } catch {
+    return {
+      _id: 'mock_mongo_user_id',
+      email: payload.email,
+      name: payload.name,
+      avatarUrl: payload.picture,
+      role: 'registered',
+    };
+  }
+}
+
+function frontendLoginLocation(params = {}) {
+  const base = `${config.frontendUrl.replace(/\/+$/, '')}/login`;
+  const query = new URLSearchParams(params).toString();
+  return query ? `${base}?${query}` : base;
 }
 
 /**
@@ -70,55 +125,21 @@ router.post('/google', async (req, res) => {
     }
 
     // Suspended or deleted accounts are refused before any session is created (PRD §8.2).
-    const knownAccount = adminStore.findByEmail(payload.email);
-    if (knownAccount && knownAccount.status === 'suspended') {
+    const blocked = blockedAccountStatus(payload.email);
+    if (blocked === 'suspended') {
       return res.status(403).json({
         error: 'ACCOUNT_SUSPENDED',
         message: 'This account has been suspended by the administrator.',
       });
     }
-    if (knownAccount && knownAccount.status === 'deleted') {
+    if (blocked === 'deleted') {
       return res.status(403).json({
         error: 'ACCOUNT_DELETED',
         message: 'This account has been permanently removed.',
       });
     }
 
-    // Find or create user in MongoDB
-    let user = null;
-    if (mongoose.connection.readyState !== 1) {
-      // Offline dev mode: no DB connection, skip buffering and use a session-only user
-      user = {
-        _id: 'mock_mongo_user_id',
-        email: payload.email,
-        name: payload.name,
-        avatarUrl: payload.picture,
-        role: 'registered',
-      };
-    } else {
-      try {
-        user = await User.findOne({ email: payload.email });
-        if (!user) {
-          user = await User.create({
-            googleId: payload.sub,
-            email: payload.email,
-            name: payload.name || 'User',
-            avatarUrl: payload.picture || '',
-            role: 'registered',
-          });
-          logger.info('New registered user created via Google OAuth', { email: user.email });
-        }
-      } catch (dbErr) {
-        // In offline/no-db dev mode, return session user object directly
-        user = {
-          _id: 'mock_mongo_user_id',
-          email: payload.email,
-          name: payload.name,
-          avatarUrl: payload.picture,
-          role: 'registered',
-        };
-      }
-    }
+    const user = await findOrCreateGoogleUser(payload);
 
     adminStore.upsertRegisteredUser({
       id: user._id,
@@ -127,15 +148,7 @@ router.post('/google', async (req, res) => {
       avatarUrl: user.avatarUrl,
     });
 
-    // Bind authenticated user to session
-    req.session.user = {
-      id: user._id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      role: user.role,
-    };
-    req.session.authenticatedAt = new Date().toISOString();
+    establishUserSession(req, user);
 
     res.status(200).json({
       success: true,
@@ -144,6 +157,95 @@ router.post('/google', async (req, res) => {
   } catch (error) {
     logger.error('Google OAuth error', { error: error.message });
     res.status(401).json({ error: 'AUTH_FAILED', message: 'Google authentication failed' });
+  }
+});
+
+/**
+ * GET /api/auth/google
+ * Starts the server-side Google OAuth 2.0 redirect flow (production sign-in).
+ * The browser is sent to Google and returns to /api/auth/google/callback.
+ */
+router.get('/google', (req, res) => {
+  if (adminStore.isMaintenanceMode()) {
+    return res.redirect(frontendLoginLocation({ auth_error: 'maintenance' }));
+  }
+
+  if (!isGoogleOAuthConfigured()) {
+    return res.redirect(frontendLoginLocation({ auth_error: 'not_configured' }));
+  }
+
+  const state = createOAuthState();
+  req.session.oauthState = state;
+  req.session.oauthReturnTo = sanitizeReturnTo(req.query.returnTo);
+
+  const client = createOAuthClient(googleRedirectUri(req));
+  return res.redirect(buildGoogleAuthUrl(client, state));
+});
+
+/**
+ * GET /api/auth/google/callback
+ * Validates the OAuth state, exchanges the authorization code, verifies the
+ * returned ID token, and hands the browser back to the frontend with a session.
+ */
+router.get('/google/callback', async (req, res) => {
+  if (req.query.error) {
+    return res.redirect(frontendLoginLocation({ auth_error: 'access_denied' }));
+  }
+
+  const { code, state } = req.query;
+  const expectedState = req.session.oauthState;
+
+  if (!code || !state || !expectedState || String(state) !== String(expectedState)) {
+    delete req.session.oauthState;
+    return res.redirect(frontendLoginLocation({ auth_error: 'invalid_state' }));
+  }
+
+  const returnTo = sanitizeReturnTo(req.session.oauthReturnTo);
+  delete req.session.oauthState;
+  delete req.session.oauthReturnTo;
+
+  if (adminStore.isMaintenanceMode()) {
+    return res.redirect(frontendLoginLocation({ auth_error: 'maintenance' }));
+  }
+
+  try {
+    const client = createOAuthClient(googleRedirectUri(req));
+    const { tokens } = await client.getToken(String(code));
+
+    if (!tokens?.id_token) {
+      throw new Error('Google did not return an ID token');
+    }
+
+    const ticket = await client.verifyIdToken({
+      idToken: tokens.id_token,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    const payload = ticket.getPayload();
+
+    if (!payload?.email) {
+      throw new Error('Google identity has no email');
+    }
+
+    const blocked = blockedAccountStatus(payload.email);
+    if (blocked) {
+      return res.redirect(frontendLoginLocation({ auth_error: `account_${blocked}` }));
+    }
+
+    const user = await findOrCreateGoogleUser(payload);
+
+    adminStore.upsertRegisteredUser({
+      id: user._id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+    });
+
+    establishUserSession(req, user);
+
+    return res.redirect(frontendLoginLocation({ auth: 'success', returnTo }));
+  } catch (error) {
+    logger.error('Google OAuth callback failed', { error: error.message });
+    return res.redirect(frontendLoginLocation({ auth_error: 'auth_failed' }));
   }
 });
 
@@ -241,7 +343,7 @@ router.post('/admin/login', async (req, res) => {
   };
 
   req.session.user = adminUser;
-  req.session.authenticatedAt = new Date().toISOString();
+  establishUserSession(req, adminUser);
   return res.status(200).json({ success: true, user: adminUser });
 });
 
