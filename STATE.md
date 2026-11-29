@@ -12,7 +12,7 @@ Whenever an agent starts a new session, it reads this file first to know exactly
 - **Roadmap:** Phases 0–8 (Figma + SEO + QA) COMPLETE; Phase 9 (P0–P10) NEXT
 - **Completion:** PRD/TRD ≈ **54% weighted** (UI ≈ 90%, backend/prod ≈ 45%); **NOT production-ready** — see audit below
 - **Tests:** 21 files / 195 tests pass; frontend build passes; no real DB/R2 integration yet
-- **Last Updated By:** Qoder (motion system M0 + navbar, Phase 9 plan)
+- **Last Updated By:** Qoder (motion system through History page, Phase 9 plan)
 - **Last Updated:** 2026-11-29
 
 ---
@@ -29,6 +29,7 @@ User-directed rollout order: **navbar → footer → home hero → each home sec
 | Home hero | DONE (2026-11-29) | Mount-time stagger (badge → h1 → copy → CTAs → chips → visual), gradient-lavender hero card, ambient colour blobs, hover/tap CTAs, verified conversion preview panel at `lg` |
 | Home sections | DONE (2026-11-29) | Highlights cards (stagger + lift + gradient top bar), overview/how-it-works/definitions reveal, conversion matrix restyled (interactive table, stacked cards below `sm`), FAQ rebuilt as sabr-style accordion, recent conversions reveal; `HomePage` gap `56/80/96px` so sections no longer touch |
 | Converter page | DONE (2026-11-29) | Mount-stagger gradient hero with numbered 1-2-3 flow, direction cards (hover lift/tap, gradient selected state + check), step cards with gradient step badges, explicit Upload button in dropzone, Change file / Remove file actions, gradient "You will get" summary bar, hover/tap Run CTA, review panel restyle |
+| History page | DONE (2026-11-29) | Mount-stagger header/stat/filter/table/info blocks, gradient-lavender header card + ambient blobs, stat cards with hover lift + gradient top bar + icon scale + animated progress, table header tint, row hover inset brand accent, icon-tile/scale micro-interactions, hover/active micro-states on icon actions, pagination and buttons; drawer stored-file cards lift on hover |
 
 Home page decisions (2026-11-29):
 
@@ -45,6 +46,14 @@ Converter page decisions (2026-11-29):
 - **Clarity pass**: hero states the 1-2-3 flow, Step 02 ends with a "You will get" summary (output format + direction + engine + correction count), and the preview panel is retitled "Check the data before converting".
 - All buttons/cards use the shared hover-lift + tap-scale pattern; page header animates on mount, step sections and direction grid reveal on scroll.
 
+History page decisions (2026-11-29):
+
+- **Enhancement only, no redesign**: every existing section (header, stat strip, filter bar, table, info strip, drawer) keeps its content and order; only motion/colour/interaction layers were added.
+- **Mount-time stagger** (`pageContainer`/`pageItem`, same pattern as the converter page) instead of `whileInView`, because the page mounts after the async history fetch and must animate reliably in background tabs.
+- **Stat cards** use `StaggerItem` + `whileHover={{y:-4}}`, a gradient top bar that scales in on hover, icon-tile scale, and a progress bar that animates width — accents vary per card (brand, violet-pink, indigo-cyan).
+- **Table rows** get a brand inset left accent + `brand-primary-soft/40` hover tint; source icon tile and direction pill react via `group-hover`; icon actions and pagination gain `active:scale-95`.
+- Header card and the bottom PRD info strip use `bg-gradient-lavender` (with brand border on the strip) to carry the home/converter colour language.
+
 Navbar behaviour decisions:
 
 - **Support removed permanently** from desktop links, drawer links, and nav hash logic.
@@ -55,9 +64,9 @@ Navbar behaviour decisions:
 
 Footer content decisions (owner-directed, 2026-11-29): removed "Precision Data Pipeline" subtitle, the System Operational / 99.99% badge, `v2.4` badge, R2 link dot, `100%` badge, "Browser-First Engine", and all bottom-bar links (Privacy / Terms / Security Spec / System Health). Bottom bar is now only the centred copyright. Columns are now Product / Navigation (navbar routes: Home, Converter, History, About) / Legal & Trust; the Platform column was removed. Legal & Trust links to real pages: `/privacy` and `/terms` (new `PrivacyPage`/`TermsPage`, SEO entries + prerender), `/about#trust`, and `/about#data-isolation` (new About section with real isolation content). Convertor consent links now point at `/privacy` and `/terms`. AppShell also resets scroll to top on route change and smooth-scrolls hash targets.
 
-Build impact: JS `261.0 kB gzip` (was 258.95; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
+Build impact: JS `261.86 kB gzip` (was 261.0; budget 320). Prerender requires `ssr.noExternal` for `motion`, `framer-motion`, `motion-dom`, `motion-utils` because `motion`'s v14 graph is hoisted to the monorepo root while `frontend/node_modules` still holds a stale `framer-motion@12`/`motion-dom@12` pair.
 
-Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors.
+Verification (2026-11-29): `npm run build --workspace=frontend` OK (5 routes prerendered), `npm test` 21 files / 195 tests pass, live home checked on 5173 at the browser's 531px surface — hero copy/CTAs/chips render, all 31 `data-motion` nodes reach opacity 1 after scroll, FAQ accordion opens/closes with transition and correct `aria-expanded`, matrix stacks with no page overflow (`scrollWidth == viewport`), zero console errors. 4K and true 320px widths could not be resized in the in-app browser; verified statically via compiled `sm:`/`lg:` utilities and the stacked cell layout. Converter checked live: Upload button opens the picker, selecting a file swaps the dropzone for the file card, Change file reopens the picker and replaces the file, Remove file restores the dropzone, no horizontal overflow, zero console errors. History page (2026-11-29): build OK, 195 tests pass, all new utilities confirmed in the built CSS (`inset_3px` row accent, `group-hover:scale-*`, hover lifts, gradients); live visual pass not possible because `/history` is AuthGuard-protected and the in-app browser had no signed-in session (sign-in click blocked by the tool classifier).
 
 ---
 

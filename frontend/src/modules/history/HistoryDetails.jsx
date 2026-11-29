@@ -44,9 +44,9 @@ function Meta({ label, value, mono = false }) {
 
 function StoredFile({ icon: Icon, title, state, available, actionLabel, onDownload, primary = false }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-3">
+    <div className="group flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-app p-3 transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card">
       <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-brand-primary"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-brand-primary transition-[transform,border-color,background-color] duration-300 group-hover:scale-105 group-hover:border-brand-primary-border group-hover:bg-brand-primary-soft"
         aria-hidden="true"
       >
         <Icon className="h-[18px] w-[18px]" />

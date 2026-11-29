@@ -57,7 +57,7 @@ function IconAction({ label, icon: Icon, onClick, disabled = false, tone = 'defa
             onClick();
           }}
           className={cn(
-            'inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors',
+            'inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-[color,background-color,border-color,transform] duration-200 active:scale-95',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-1',
             'disabled:cursor-not-allowed disabled:opacity-40',
             tone === 'danger'
@@ -125,7 +125,7 @@ export function HistoryTable({
   return (
     <div className="space-y-4">
       <Table caption="Conversion history and stored files" className="min-w-[920px]">
-        <TableHeader>
+        <TableHeader className="bg-gradient-lavender">
           <TableRow className="hover:bg-transparent">
             <TableHead className="px-5">Source File &amp; Timestamp</TableHead>
             <TableHead className="px-5">Direction &amp; Mode</TableHead>
@@ -144,11 +144,15 @@ export function HistoryTable({
             const cancelKey = `cancel:${entry.id}`;
 
             return (
-              <TableRow key={entry.id} className="cursor-pointer" onClick={() => onOpen(entry.id)}>
+              <TableRow
+                key={entry.id}
+                className="group cursor-pointer transition-[background-color,box-shadow] duration-200 hover:bg-brand-primary-soft/40 hover:shadow-[inset_3px_0_0_0_#5145E5]"
+                onClick={() => onOpen(entry.id)}
+              >
                 <TableCell className="px-5">
                   <div className="flex min-w-0 items-center gap-3">
                     <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-primary-border bg-brand-primary-soft text-brand-primary"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-primary-border bg-brand-primary-soft text-brand-primary transition-[transform,border-color,background-color] duration-300 group-hover:scale-105 group-hover:border-brand-primary-light group-hover:bg-brand-primary-surface"
                       aria-hidden="true"
                     >
                       <SourceIcon fileName={entry.originalFileName} />
@@ -173,7 +177,7 @@ export function HistoryTable({
                 </TableCell>
 
                 <TableCell className="px-5">
-                  <span className="inline-flex whitespace-nowrap rounded-lg border border-brand-primary-border bg-brand-primary-soft px-2.5 py-1 text-label-md font-medium text-brand-primary-deep">
+                  <span className="inline-flex whitespace-nowrap rounded-lg border border-brand-primary-border bg-brand-primary-soft px-2.5 py-1 text-label-md font-medium text-brand-primary-deep transition-[border-color,background-color] duration-200 group-hover:border-brand-primary group-hover:bg-brand-primary-surface">
                     {directionLabel(entry)}
                   </span>
                   <span className="mt-1 block text-label-sm text-text-muted">{modeLabel(entry)}</span>
@@ -350,7 +354,7 @@ export function HistoryTable({
               aria-label="Previous page"
               disabled={currentPage === 1}
               onClick={() => changePage(currentPage - 1)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-text-secondary transition-colors hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-text-secondary transition-[color,background-color,border-color,transform] duration-200 hover:border-brand-primary-border hover:bg-brand-primary-soft hover:text-brand-primary active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -364,10 +368,10 @@ export function HistoryTable({
                   aria-current={item === currentPage ? 'page' : undefined}
                   onClick={() => changePage(item)}
                   className={cn(
-                    'min-w-8 rounded-lg px-2.5 py-1.5 text-label-md font-medium tabular-nums transition-colors',
+                    'min-w-8 rounded-lg px-2.5 py-1.5 text-label-md font-medium tabular-nums transition-[color,background-color,transform] duration-200 active:scale-95',
                     item === currentPage
                       ? 'bg-brand-primary text-text-inverse shadow-sm'
-                      : 'bg-surface-primary text-text-secondary hover:bg-surface-secondary',
+                      : 'bg-surface-primary text-text-secondary hover:bg-brand-primary-soft hover:text-brand-primary',
                   )}
                 >
                   {item}
@@ -384,7 +388,7 @@ export function HistoryTable({
               aria-label="Next page"
               disabled={currentPage === pageCount}
               onClick={() => changePage(currentPage + 1)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-text-secondary transition-colors hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle bg-surface-primary text-text-secondary transition-[color,background-color,border-color,transform] duration-200 hover:border-brand-primary-border hover:bg-brand-primary-soft hover:text-brand-primary active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
