@@ -1,4 +1,4 @@
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const badgeVariants = {
   success: 'bg-success-bg text-success-text border-success-border',

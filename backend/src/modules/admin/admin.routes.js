@@ -1,7 +1,7 @@
 import express from 'express';
 import { z } from 'zod';
-import { requireAdmin } from '../../middlewares/rbac.js';
-import { sendCsv } from '../../utils/csv.js';
+import { requireAdmin } from '../../core/middleware/authorization.middleware.js';
+import { sendCsv } from '../../core/utils/common.utils.js';
 import {
   SECURITY_EVENT_TYPES,
   buildConversionsCsv,

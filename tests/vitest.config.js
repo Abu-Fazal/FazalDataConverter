@@ -30,6 +30,7 @@ export default {
   root,
   resolve: {
     alias: {
+      '@': path.join(root, 'frontend', 'src'),
       supertest: resolveWorkspaceDependency('supertest'),
       exceljs: resolveWorkspaceDependency('exceljs'),
       express: resolveWorkspaceDependency('express'),

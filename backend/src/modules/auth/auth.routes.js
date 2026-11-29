@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
-import { User } from '../../models/User.js';
-import { config } from '../../config/env.js';
-import { adminStore, LOCKOUT_THRESHOLD } from '../../services/adminStore.js';
-import { logger } from '../../utils/logger.js';
+import { User } from './user.model.js';
+import { config } from '../../core/config/backend.config.js';
+import { adminStore, LOCKOUT_THRESHOLD } from '../admin/adminStore.js';
+import { logger } from '../../core/logger/logger.service.js';
 
 function mockAuthAllowed() {
   return config.env !== 'production';
@@ -21,7 +21,7 @@ function clientIp(req) {
 
 /**
  * POST /api/auth/google
- * Verifies Google ID Token credential sent from frontend GoogleLoginButton (PRD §3.3).
+ * Verifies the Google ID Token credential sent from the frontend sign-in button (PRD §3.3).
  */
 router.post('/google', async (req, res) => {
   if (adminStore.isMaintenanceMode()) {

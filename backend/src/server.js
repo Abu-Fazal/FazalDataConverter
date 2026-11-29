@@ -1,6 +1,6 @@
 import app from './app.js';
-import { config } from './config/env.js';
-import { logger } from './utils/logger.js';
+import { config } from './core/config/backend.config.js';
+import { logger } from './core/logger/logger.service.js';
 
 const server = app.listen(config.port, () => {
   logger.info(`FazalDataConverter Server running on port ${config.port} in ${config.env} mode`);

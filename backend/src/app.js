@@ -1,18 +1,18 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { config } from './config/env.js';
-import { logger } from './utils/logger.js';
-import { createSessionMiddleware } from './middlewares/session.js';
-import { identifyUser } from './middlewares/ownership.js';
-import { enforceMaintenance } from './middlewares/maintenance.js';
-import { enforceAccountStatus } from './middlewares/accountStatus.js';
-import { adminStore } from './services/adminStore.js';
+import { config } from './core/config/backend.config.js';
+import { logger } from './core/logger/logger.service.js';
+import { createSessionMiddleware } from './core/middleware/request.middleware.js';
+import { identifyUser } from './core/middleware/authentication.middleware.js';
+import { enforceMaintenance } from './modules/admin/admin.middleware.js';
+import { enforceAccountStatus } from './core/middleware/account-status.middleware.js';
+import { adminStore } from './modules/admin/adminStore.js';
 import { getSystemStatus } from './modules/admin/admin.service.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import converterRoutes from './modules/converter/converter.routes.js';
-import filesRoutes from './modules/files/files.routes.js';
-import jobsRoutes from './modules/jobs/jobs.routes.js';
+import filesRoutes from './modules/storage/storage.routes.js';
+import jobsRoutes from './modules/converter/jobs.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import accountRoutes from './modules/account/account.routes.js';
 

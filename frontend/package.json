@@ -5,7 +5,7 @@
   "description": "Frontend UI for FazalDataConverter",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build --ssr src/entry-server.jsx --outDir dist-ssr --emptyOutDir && node scripts/prerender.mjs",
+    "build": "vite build && vite build --ssr src/app/entry-server.jsx --outDir dist-ssr --emptyOutDir && node scripts/prerender.mjs",
     "preview": "vite preview",
     "test": "vitest run --config ../tests/vitest.config.js",
     "test:watch": "vitest --config ../tests/vitest.config.js"

@@ -1,5 +1,5 @@
-import { get } from './api.client';
-import { post } from './api.client';
+import { get } from '@/services/api.client.js';
+import { post } from '@/services/api.client.js';
 
 export const systemApi = {
   getStatus: async () => {

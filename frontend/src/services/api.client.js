@@ -4,7 +4,7 @@
  * All requests go through this single instance.
  */
 
-import { API_BASE } from './apiBase';
+import { API_BASE } from '@/config/frontend.config.js';
 
 function buildError(response, errorData) {
   const error = new Error(errorData.message || `Request failed with status ${response.status}`);

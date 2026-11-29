@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DIST, PUBLIC_ROUTES } from '../helpers/paths.js';
 import { graphNode, graphTypes, jsonLdData, jsonLdBlocks, normalizeText } from '../helpers/html.js';
-import { HOME_FAQS, HOW_IT_WORKS, PRODUCT_SUMMARY } from '../../frontend/src/content/landing.js';
+import { HOME_FAQS, HOW_IT_WORKS, PRODUCT_SUMMARY } from '../../frontend/src/components/common/landing.js';
 
 const SITE_URL = 'https://fazaldataconverter.com';
 const pages = {};

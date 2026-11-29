@@ -1,5 +1,5 @@
 import { forwardRef, useId } from 'react';
-import { cn } from '@/lib/utils';
+import { cn } from '@/components/ui/utils.js';
 
 const Checkbox = forwardRef(({ className, label, id, disabled = false, ...props }, ref) => {
   const autoId = useId();

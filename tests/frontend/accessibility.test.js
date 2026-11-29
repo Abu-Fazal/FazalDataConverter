@@ -10,7 +10,7 @@ const pages = {};
 const sources = [];
 
 beforeAll(() => {
-  const tokenCss = readFrontendFile('src/styles/tokens.css');
+  const tokenCss = readFrontendFile('src/styles/themes.css');
   for (const match of tokenCss.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-f]{6})/gi)) {
     tokens[match[1]] = match[2];
   }
@@ -96,17 +96,15 @@ describe('source-level accessibility contracts', () => {
   });
 
   it('labels form controls in the sign-in and converter flows', () => {
-    const login = readFrontendFile('src/components/auth/LoginPage.jsx');
+    const login = readFrontendFile('src/modules/auth/LoginPage.jsx');
     expect(login).toMatch(/<label[^>]+htmlFor=["']admin-email["']/);
     expect(login).toMatch(/<label[^>]+htmlFor=["']admin-password["']/);
     expect(login).toMatch(/aria-label=["']Sign in mode["']/);
-
-    const loginDialog = readFrontendFile('src/components/auth/AuthLayout.jsx');
-    expect(loginDialog).toMatch(/<h1/);
+    expect(login).toMatch(/<h1/);
   });
 
   it('provides visible focus styles and honours reduced motion', () => {
-    const css = readFrontendFile('src/index.css');
+    const css = readFrontendFile('src/styles/globals.css');
 
     expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:/);
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);

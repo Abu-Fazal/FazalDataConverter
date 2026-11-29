@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
-import { adminStore, DEFAULT_SETTINGS } from '../../services/adminStore.js';
-import { jobManager } from '../../services/jobManager.js';
-import { fileVault } from '../../services/fileVault.js';
-import { User } from '../../models/User.js';
-import { ConversionJob } from '../../models/ConversionJob.js';
-import { logger } from '../../utils/logger.js';
+import { adminStore, DEFAULT_SETTINGS } from './adminStore.js';
+import { jobManager } from '../../core/queue/queue.manager.js';
+import { fileVault } from '../storage/storage.service.js';
+import { User } from '../auth/user.model.js';
+import { ConversionJob } from '../converter/conversion.model.js';
+import { logger } from '../../core/logger/logger.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MB = 1024 * 1024;
