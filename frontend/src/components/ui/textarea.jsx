@@ -5,6 +5,7 @@ const Textarea = forwardRef(({ className, error = false, rows = 3, ...props }, r
   <textarea
     ref={ref}
     rows={rows}
+    data-lenis-prevent
     aria-invalid={error || undefined}
     className={cn(
       'w-full resize-none rounded-lg border bg-input-bg p-3 text-body-sm text-text-primary shadow-sm transition-all duration-150',

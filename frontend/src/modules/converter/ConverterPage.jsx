@@ -34,6 +34,7 @@ import { BrowserFallbackConsent } from '@/modules/converter/BrowserFallbackConse
 import { SheetSelectorModal } from '@/modules/converter/SheetSelector.jsx';
 import { OutputReview } from '@/modules/converter/ConversionResult.jsx';
 import { Reveal, Stagger } from '@/motion/Reveal.jsx';
+import { scrollToElement } from '@/motion/SmoothScrollProvider.jsx';
 import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
 import { fadeUp } from '@/motion/variants.js';
 import {
@@ -480,7 +481,7 @@ export function ConverterPage() {
       });
       toast.success('Browser conversion completed.');
       window.setTimeout(() => {
-        document.getElementById('converter-output')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollToElement('converter-output', { offset: 0 });
       }, 50);
     } catch (error) {
       setErrorMessage(error.message || 'Browser conversion failed.');
@@ -1068,7 +1069,7 @@ export function ConverterPage() {
             </div>
           </div>
 
-          <div className="mt-4 overflow-x-auto rounded-lg border border-border-subtle">
+          <div className="mt-4 overflow-x-auto rounded-lg border border-border-subtle" data-lenis-prevent>
             <table className="w-full min-w-[640px] border-collapse text-left">
               <caption className="sr-only">
                 Editable preview of worksheet {previewSheet}

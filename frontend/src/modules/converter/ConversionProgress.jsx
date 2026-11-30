@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -35,6 +36,16 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog.jsx';
 import { cancelJob, fetchJobOutput, getJob, saveBlob } from '@/modules/converter/converter.api.js';
+import { cn } from '@/components/ui/utils.js';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { staggerContainer } from '@/motion/variants.js';
+
+const pageContainer = staggerContainer(0.06, 0.04);
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
 
 const MAX_BYTES = 50 * 1024 * 1024;
 
@@ -100,11 +111,28 @@ function StatCard({ icon: Icon, label, value, detail, tone = 'neutral', children
     error: 'bg-error-bg text-error-text',
     brand: 'bg-brand-primary-soft text-brand-primary',
   };
+  const bars = {
+    neutral: 'bg-gradient-indigo-cyan',
+    success: 'bg-gradient-to-r from-success-dot to-accent-cyan',
+    warning: 'bg-gradient-to-r from-warning-dot to-accent-pink',
+    error: 'bg-gradient-to-r from-error-dot to-accent-pink',
+    brand: 'bg-gradient-brand',
+  };
 
   return (
-    <div className="rounded-lg border border-border-subtle bg-surface-primary p-4">
+    <m.div
+      variants={pageItem}
+      className="group relative h-full overflow-hidden rounded-xl border border-border-subtle bg-surface-primary p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card-hover"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100',
+          bars[tone],
+        )}
+      />
       <div className="flex items-center gap-2">
-        <span className={`flex h-7 w-7 items-center justify-center rounded-md ${tones[tone]}`}>
+        <span className={cn('flex h-7 w-7 items-center justify-center rounded-md ring-1 ring-inset ring-black/5', tones[tone])}>
           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
         <p className="text-label-md uppercase tracking-wide text-text-muted">{label}</p>
@@ -112,7 +140,7 @@ function StatCard({ icon: Icon, label, value, detail, tone = 'neutral', children
       <p className="mt-2 text-headline-sm text-text-primary">{value}</p>
       {detail && <p className="text-body-sm text-text-muted">{detail}</p>}
       {children}
-    </div>
+    </m.div>
   );
 }
 
@@ -241,7 +269,7 @@ export function ConversionProgress() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center space-y-4 text-center">
+      <div className="flex min-h-[420px] animate-fade-in flex-col items-center justify-center space-y-4 text-center">
         <AlertCircle className="h-10 w-10 text-error-text" aria-hidden="true" />
         <h1 className="text-headline-sm text-text-primary">Unable to load this job</h1>
         <p className="max-w-md text-body-md text-text-secondary">{loadError}</p>
@@ -255,7 +283,7 @@ export function ConversionProgress() {
 
   if (!job) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center space-y-4 text-center">
+      <div className="flex min-h-[420px] animate-fade-in flex-col items-center justify-center space-y-4 text-center">
         <Loader2 className="h-9 w-9 animate-spin text-brand-primary" aria-hidden="true" />
         <h1 className="text-headline-sm text-text-primary">Loading job status</h1>
         <p className="text-body-md text-text-secondary">Fetching the latest conversion progress.</p>
@@ -264,49 +292,85 @@ export function ConversionProgress() {
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={isTerminal ? 'neutral' : 'processing'} dot pulse={!isTerminal}>
-              {isTerminal ? 'Pipeline finished' : 'Active Pipeline'} • §10.2
-            </Badge>
-            <StatusBadge status={status} />
-          </div>
-          <h1 className="mt-2 text-display-lg-mobile text-text-primary lg:text-headline-lg">
-            {status === 'completed'
-              ? 'Conversion Complete'
-              : status === 'failed'
-                ? 'Conversion Failed'
-                : status === 'cancelled'
-                  ? 'Conversion Cancelled'
-                  : 'Conversion in Progress'}
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-body-md text-text-secondary">
-            <FileJson className="h-4 w-4 text-text-muted" aria-hidden="true" />
-            <span className="font-medium text-text-primary">{job.file?.name || 'Workbook'}</span>
-            <span>({formatSize(fileSize)})</span>
-            <ArrowRight className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
-            <span className="uppercase">{result?.targetFormat || job.file?.targetFormat || 'output'}</span>
-          </div>
-        </div>
+    <m.div initial="hidden" animate="visible" variants={pageContainer} className="space-y-6">
+      <m.header
+        variants={pageItem}
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-deep px-5 py-6 text-white shadow-brand-ambient sm:px-7 sm:py-7"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-aurora opacity-25 mix-blend-soft-light"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.05]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+            backgroundSize: '40px 40px',
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-accent-cyan/25 blur-3xl"
+        />
+        <Cpu
+          aria-hidden="true"
+          strokeWidth={1}
+          className="pointer-events-none absolute -bottom-10 right-10 h-44 w-44 text-white/[0.06]"
+        />
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-body-sm text-text-secondary">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-success-dot" aria-hidden="true" />
-            PRD SLA Target: ≤ 60s for files ≤ 50 MB
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Timer className="h-4 w-4 text-text-muted" aria-hidden="true" />
-            Elapsed: <span className="font-mono font-medium text-text-primary">{formatElapsed(elapsedMs)}</span>
-          </span>
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={isTerminal ? 'neutral' : 'processing'} dot pulse={!isTerminal}>
+                {isTerminal ? 'Pipeline finished' : 'Active Pipeline'} • §10.2
+              </Badge>
+              <StatusBadge status={status} />
+            </div>
+            <h1 className="mt-3 text-display-lg-mobile text-white lg:text-headline-lg">
+              {status === 'completed'
+                ? 'Conversion Complete'
+                : status === 'failed'
+                  ? 'Conversion Failed'
+                  : status === 'cancelled'
+                    ? 'Conversion Cancelled'
+                    : 'Conversion in Progress'}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-body-md text-white/70">
+              <FileJson className="h-4 w-4 text-accent-cyan" aria-hidden="true" />
+              <span className="font-medium text-white">{job.file?.name || 'Workbook'}</span>
+              <span>({formatSize(fileSize)})</span>
+              <ArrowRight className="h-3.5 w-3.5 text-white/40" aria-hidden="true" />
+              <span className="uppercase">{result?.targetFormat || job.file?.targetFormat || 'output'}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-body-sm text-white/70">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 backdrop-blur-sm">
+              <ShieldCheck className="h-4 w-4 text-success-dot" aria-hidden="true" />
+              PRD SLA Target: ≤ 60s for files ≤ 50 MB
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 backdrop-blur-sm">
+              <Timer className="h-4 w-4 text-accent-cyan" aria-hidden="true" />
+              Elapsed: <span className="font-mono font-medium text-white">{formatElapsed(elapsedMs)}</span>
+            </span>
+          </div>
         </div>
-      </header>
+      </m.header>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+          <m.section
+            variants={pageItem}
+            className="relative overflow-hidden rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6"
+          >
+            <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-brand" />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-brand-primary/10 blur-2xl"
+            />
+            <div className="relative flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-label-md uppercase tracking-wide text-text-muted">
                   Overall Transformation Status
@@ -316,7 +380,9 @@ export function ConversionProgress() {
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-display-lg-mobile leading-none text-brand-primary">{progress}%</p>
+                <p className="bg-gradient-to-r from-brand-primary to-brand-secondary bg-clip-text text-display-lg-mobile leading-none tabular-nums text-transparent">
+                  {progress}%
+                </p>
                 <p className="text-label-md text-text-muted">{isTerminal ? 'Finished' : 'complete'}</p>
               </div>
             </div>
@@ -341,9 +407,13 @@ export function ConversionProgress() {
                 {isTerminal ? `Duration: ${formatElapsed(elapsedMs)}` : `Est. remaining: ${formatEta(etaSeconds)}`}
               </span>
             </div>
-          </section>
+          </m.section>
 
-          <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
+          <m.section
+            variants={pageItem}
+            className="relative overflow-hidden rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6"
+          >
+            <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-violet-pink" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-label-md uppercase tracking-wide text-text-muted">Verification Pipeline</p>
@@ -352,29 +422,41 @@ export function ConversionProgress() {
               <Badge variant="neutral">{completedStages} of {PIPELINE.length} stages</Badge>
             </div>
 
-            <ol className="mt-4 space-y-3">
+            <m.ol variants={staggerContainer(0.05)} className="mt-4 space-y-3">
               {PIPELINE.map((stage) => {
                 const complete = progress >= stage.threshold;
                 const active = !complete && (stage.id === 1 || progress >= PIPELINE[stage.id - 2].threshold);
                 const time = stageTimesRef.current[stage.id];
 
                 return (
-                  <li
+                  <m.li
                     key={stage.id}
-                    className={`flex gap-3 rounded-lg border p-3 ${
-                      active
-                        ? 'border-brand-primary-border bg-brand-primary-soft'
-                        : 'border-border-subtle bg-surface-primary'
-                    }`}
+                    variants={pageItem}
+                    className={cn(
+                      'relative flex gap-3 overflow-hidden rounded-lg border p-3 transition-colors duration-200',
+                      complete
+                        ? 'border-success-border/70 bg-success-bg/40'
+                        : active
+                          ? 'border-brand-primary-border bg-gradient-to-r from-brand-primary-soft to-brand-secondary-soft/60'
+                          : 'border-border-subtle bg-surface-primary hover:border-border-hover',
+                    )}
                   >
                     <span
-                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                      aria-hidden="true"
+                      className={cn(
+                        'absolute inset-y-0 left-0 w-1',
+                        complete ? 'bg-success-dot' : active ? 'bg-gradient-brand' : 'bg-transparent',
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
                         complete
-                          ? 'bg-success-bg text-success-text'
+                          ? 'bg-gradient-to-br from-success-dot to-accent-cyan text-white shadow-sm'
                           : active
-                            ? 'bg-brand-primary text-text-inverse'
-                            : 'bg-surface-secondary text-text-muted'
-                      }`}
+                            ? 'bg-gradient-brand text-text-inverse shadow-brand-ambient'
+                            : 'bg-surface-secondary text-text-muted',
+                      )}
                     >
                       {complete ? (
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
@@ -399,13 +481,13 @@ export function ConversionProgress() {
                       </div>
                       <p className="text-body-sm text-text-muted">{stage.detail}</p>
                     </div>
-                  </li>
+                  </m.li>
                 );
               })}
-            </ol>
-          </section>
+            </m.ol>
+          </m.section>
 
-          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <m.section variants={staggerContainer(0.06)} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               icon={Cpu}
               label="Payload"
@@ -443,10 +525,10 @@ export function ConversionProgress() {
               value={velocity ? `${velocity.toLocaleString()} / sec` : '—'}
               detail={result?.durationMs ? `${result.durationMs} ms engine time` : 'Measuring live throughput'}
             />
-          </section>
+          </m.section>
 
           {result?.verification && (
-            <div className="flex flex-col gap-2 rounded-xl border border-success-border bg-success-bg p-4 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-2 rounded-2xl border border-success-border bg-gradient-to-r from-success-bg to-accent-cyan/10 p-4 sm:flex-row sm:items-center">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-success-text" aria-hidden="true" />
               <p className="flex-1 text-body-sm text-success-text">
                 Output verification passed with {result.verification.coveragePct}% coverage across{' '}
@@ -463,7 +545,7 @@ export function ConversionProgress() {
           )}
 
           {status === 'failed' && (
-            <section className="rounded-xl border border-error-border bg-error-bg p-5">
+            <section className="rounded-2xl border border-error-border bg-gradient-to-br from-error-bg to-accent-pink-soft/50 p-5">
               <div className="flex items-start gap-3">
                 <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-error-text" aria-hidden="true" />
                 <div className="flex-1">
@@ -487,7 +569,7 @@ export function ConversionProgress() {
           )}
 
           {status === 'cancelled' && (
-            <section className="rounded-xl border border-border-subtle bg-surface-secondary p-5">
+            <section className="rounded-2xl border border-border-subtle bg-gradient-lavender p-5">
               <div className="flex items-start gap-3">
                 <Ban className="mt-0.5 h-6 w-6 shrink-0 text-text-muted" aria-hidden="true" />
                 <div>
@@ -505,7 +587,7 @@ export function ConversionProgress() {
         </div>
 
         <aside className="space-y-4">
-          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card">
+          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card-hover">
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-success-dot" aria-hidden="true" />
               <h2 className="text-label-lg text-text-primary">Zero Data Retention</h2>
@@ -516,7 +598,7 @@ export function ConversionProgress() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card">
+          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card-hover">
             <div className="flex items-center gap-2">
               <Type className="h-4 w-4 text-brand-primary" aria-hidden="true" />
               <h2 className="text-label-lg text-text-primary">Type Inference</h2>
@@ -526,7 +608,7 @@ export function ConversionProgress() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card">
+          <div className="rounded-xl border border-border-subtle bg-surface-primary p-4 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card-hover">
             <div className="flex items-center gap-2">
               <Cpu className="h-4 w-4 text-brand-secondary" aria-hidden="true" />
               <h2 className="text-label-lg text-text-primary">Deterministic Engine</h2>
@@ -566,7 +648,7 @@ export function ConversionProgress() {
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <m.div variants={pageItem} className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="small" onClick={() => navigate('/converter')}>
           <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
           Back to Converter
@@ -577,7 +659,7 @@ export function ConversionProgress() {
             Guest outputs are purged from server storage after download.
           </span>
         )}
-      </div>
+      </m.div>
 
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
         <DialogContent className="max-w-md">
@@ -606,6 +688,6 @@ export function ConversionProgress() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </m.div>
   );
 }

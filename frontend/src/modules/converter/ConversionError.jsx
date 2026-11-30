@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { m } from 'motion/react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -47,6 +48,16 @@ import {
   retryJob,
   saveBlob,
 } from '@/modules/converter/converter.api.js';
+import { cn } from '@/components/ui/utils.js';
+import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
+import { staggerContainer } from '@/motion/variants.js';
+
+const pageContainer = staggerContainer(0.06, 0.04);
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
 
 const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 
@@ -126,12 +137,29 @@ function StatCard({ label, value, hint, tone = 'neutral', icon: Icon, children }
     success: 'bg-success-bg text-success-text',
     brand: 'bg-brand-primary-soft text-brand-primary',
   };
+  const bars = {
+    neutral: 'bg-gradient-indigo-cyan',
+    error: 'bg-gradient-to-r from-error-dot to-accent-pink',
+    warning: 'bg-gradient-to-r from-warning-dot to-accent-pink',
+    success: 'bg-gradient-to-r from-success-dot to-accent-cyan',
+    brand: 'bg-gradient-brand',
+  };
 
   return (
-    <div className="flex flex-col justify-between rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card">
+    <m.div
+      variants={pageItem}
+      className="group relative flex h-full flex-col justify-between overflow-hidden rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary-border hover:shadow-card-hover"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100',
+          bars[tone],
+        )}
+      />
       <div className="flex items-center justify-between gap-3">
         <span className="text-label-md uppercase tracking-wider text-text-muted">{label}</span>
-        <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${tones[tone]}`}>
+        <span className={cn('flex h-8 w-8 items-center justify-center rounded-lg ring-1 ring-inset ring-black/5', tones[tone])}>
           <Icon className="h-4 w-4" aria-hidden="true" />
         </span>
       </div>
@@ -142,7 +170,7 @@ function StatCard({ label, value, hint, tone = 'neutral', icon: Icon, children }
         </div>
         <p className="mt-1 text-body-sm text-text-secondary">{hint}</p>
       </div>
-    </div>
+    </m.div>
   );
 }
 
@@ -341,7 +369,7 @@ export function ErrorReport() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center space-y-4 text-center">
+      <div className="flex min-h-[420px] animate-fade-in flex-col items-center justify-center space-y-4 text-center">
         <Loader2 className="h-9 w-9 animate-spin text-brand-primary" aria-hidden="true" />
         <h1 className="text-headline-sm text-text-primary">Loading validation report</h1>
         <p className="text-body-md text-text-secondary">Fetching diagnostics for this conversion.</p>
@@ -351,7 +379,7 @@ export function ErrorReport() {
 
   if (loadError || !job) {
     return (
-      <div className="flex min-h-[420px] flex-col items-center justify-center space-y-4 text-center">
+      <div className="flex min-h-[420px] animate-fade-in flex-col items-center justify-center space-y-4 text-center">
         <AlertCircle className="h-10 w-10 text-error-text" aria-hidden="true" />
         <h1 className="text-headline-sm text-text-primary">Unable to load this report</h1>
         <p className="max-w-md text-body-md text-text-secondary">{loadError}</p>
@@ -373,77 +401,114 @@ export function ErrorReport() {
     && !OBJECT_ID_PATTERN.test(editorValue.trim());
 
   return (
-    <div className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={() => navigate(isCompleted || isFailed ? `/converter/progress/${jobId}` : '/converter')}
-        className="inline-flex w-fit items-center gap-2 rounded-lg px-2 py-1 text-body-sm text-text-secondary transition-colors hover:bg-surface-secondary hover:text-text-primary"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back to progress
-      </button>
+    <m.div initial="hidden" animate="visible" variants={pageContainer} className="flex flex-col gap-6">
+      <m.div variants={pageItem}>
+        <button
+          type="button"
+          onClick={() => navigate(isCompleted || isFailed ? `/converter/progress/${jobId}` : '/converter')}
+          className="inline-flex w-fit items-center gap-2 rounded-lg border border-transparent px-2 py-1 text-body-sm text-text-secondary transition-colors hover:border-border-subtle hover:bg-surface-secondary hover:text-text-primary"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to progress
+        </button>
+      </m.div>
 
-      <section className="relative overflow-hidden rounded-xl border border-border-subtle bg-surface-primary p-6 shadow-card">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-brand-secondary-soft blur-3xl" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-12 -left-12 h-48 w-48 rounded-full bg-brand-primary-soft blur-2xl" aria-hidden="true" />
+      <m.section
+        variants={pageItem}
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-deep px-5 py-6 text-white shadow-brand-ambient sm:px-7 sm:py-7"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-aurora opacity-25 mix-blend-soft-light"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.05]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+            backgroundSize: '40px 40px',
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-accent-pink/25 blur-3xl"
+        />
+        <FileWarning
+          aria-hidden="true"
+          strokeWidth={1}
+          className="pointer-events-none absolute -bottom-10 right-8 h-44 w-44 text-white/[0.06]"
+        />
 
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="warning" className="uppercase tracking-wide">
                 <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
                 PRD §6.6 Audit Complete
               </Badge>
-              <Badge variant="neutral">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-label-sm font-semibold text-white/80">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 TRD §7.16 &amp; §7.17 Verified
-              </Badge>
+              </span>
             </div>
-            <h1 className="text-headline-lg text-text-primary">{title}</h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-text-secondary">
-              <span className="inline-flex items-center gap-1.5 font-medium text-text-primary">
-                <FileJson className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+            <h1 className="text-headline-lg text-white">{title}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-white/70">
+              <span className="inline-flex items-center gap-1.5 font-medium text-white">
+                <FileJson className="h-4 w-4 text-accent-cyan" aria-hidden="true" />
                 {job.file?.name || 'Workbook'}
               </span>
-              <span className="text-border-strong">•</span>
+              <span className="text-white/30">•</span>
               <span>{formatSize(job.file?.sizeBytes)} payload</span>
-              <span className="text-border-strong">•</span>
-              <span className="font-medium text-brand-primary">
+              <span className="text-white/30">•</span>
+              <span className="font-medium text-accent-cyan">
                 {isCompleted ? '100% Output Verification Performed' : 'Validation halted before serialization'}
               </span>
-              <span className="text-border-strong">•</span>
+              <span className="text-white/30">•</span>
               <span>{DIRECTION_LABELS[result?.direction] || 'Excel conversion'}</span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="secondary" size="medium" onClick={() => loadJob({ quiet: true })}>
+            <Button
+              variant="secondary"
+              size="medium"
+              onClick={() => loadJob({ quiet: true })}
+              className="border-white/20 bg-white/10 text-white shadow-none hover:border-white/30 hover:bg-white/20 hover:text-white"
+            >
               <ClipboardCheck className="mr-2 h-4 w-4" aria-hidden="true" />
               Re-verify Rules
             </Button>
             <Button
-              variant={showRaw ? 'outline' : 'default'}
+              variant="secondary"
               size="medium"
               aria-pressed={showRaw}
               onClick={() => setShowRaw((value) => !value)}
+              className={cn(
+                'border-white/20 bg-white/10 text-white shadow-none hover:border-white/30 hover:bg-white/20 hover:text-white',
+                showRaw && 'bg-white text-brand-primary-deep hover:bg-white/90 hover:text-brand-primary-deep',
+              )}
             >
               <Terminal className="mr-2 h-4 w-4" aria-hidden="true" />
               {showRaw ? 'Hide Raw Diagnostics' : 'Raw Diagnostics'}
             </Button>
           </div>
         </div>
-      </section>
+      </m.section>
 
       {showRaw && (
-        <section className="overflow-hidden rounded-xl border border-border-subtle bg-surface-primary shadow-card">
-          <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
+        <m.section
+          variants={pageItem}
+          className="animate-fade-in overflow-hidden rounded-2xl border border-brand-primary-border bg-surface-primary shadow-card"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-border-subtle bg-gradient-lavender px-5 py-3">
             <h2 className="text-label-lg text-text-primary">Raw diagnostics payload</h2>
             <Button variant="ghost" size="small" onClick={copyRaw}>
               <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
               Copy
             </Button>
           </div>
-          <pre className="max-h-80 overflow-auto bg-surface-inverse p-5 font-mono text-[12px] leading-relaxed text-text-inverse">
+          <pre data-lenis-prevent className="max-h-80 overflow-auto bg-surface-inverse p-5 font-mono text-[12px] leading-relaxed text-text-inverse">
             <code>
               {JSON.stringify(
                 {
@@ -459,10 +524,10 @@ export function ErrorReport() {
               )}
             </code>
           </pre>
-        </section>
+        </m.section>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <m.section variants={staggerContainer(0.06)} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           icon={FileSpreadsheet}
           label="Total Elements"
@@ -502,17 +567,25 @@ export function ErrorReport() {
           hint="Non-blocking metadata skips"
           tone="neutral"
         />
-      </section>
+      </m.section>
 
-      <section className="overflow-hidden rounded-xl border border-border-subtle bg-surface-primary shadow-card">
-        <div className="flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
+      <m.section
+        variants={pageItem}
+        className="relative overflow-hidden rounded-2xl border border-border-subtle bg-surface-primary shadow-card"
+      >
+        <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-indigo-cyan" />
+        <div className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center sm:p-6">
           <div>
             <h2 className="text-headline-sm text-text-primary">Diagnostic Issue Stream</h2>
             <p className="text-body-sm text-text-secondary">
               Granular log matching TRD §7.16 severity hierarchies and cell-level references.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter diagnostics">
+          <div
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-border-subtle bg-surface-secondary p-1"
+            role="group"
+            aria-label="Filter diagnostics"
+          >
             {[
               { id: 'all', label: `All (${diagnostics.length})` },
               ...(counts.fatal > 0 ? [{ id: 'fatal', label: `Fatal (${counts.fatal})` }] : []),
@@ -524,11 +597,12 @@ export function ErrorReport() {
                 type="button"
                 aria-pressed={filter === tab.id}
                 onClick={() => setFilter(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-label-md transition-colors ${
+                className={cn(
+                  'rounded-lg px-3 py-1.5 text-label-md transition-all duration-200',
                   filter === tab.id
-                    ? 'bg-surface-tertiary text-text-primary'
-                    : 'text-text-secondary hover:bg-surface-secondary hover:text-text-primary'
-                }`}
+                    ? 'bg-surface-primary text-brand-primary shadow-sm ring-1 ring-brand-primary-border'
+                    : 'text-text-secondary hover:bg-surface-primary/60 hover:text-text-primary',
+                )}
               >
                 {tab.label}
               </button>
@@ -536,11 +610,11 @@ export function ErrorReport() {
           </div>
         </div>
 
-        <div className="w-full overflow-x-auto">
+        <div className="w-full overflow-x-auto" data-lenis-prevent>
           <table className="w-full border-collapse text-left">
             <caption className="sr-only">Validation diagnostics for this conversion job</caption>
             <thead>
-              <tr className="bg-surface-secondary text-label-md uppercase tracking-wider text-text-muted">
+              <tr className="bg-gradient-lavender text-label-md uppercase tracking-wider text-text-muted">
                 <th scope="col" className="px-4 py-3">Severity</th>
                 <th scope="col" className="px-4 py-3">Code</th>
                 <th scope="col" className="px-4 py-3">Location</th>
@@ -570,8 +644,11 @@ export function ErrorReport() {
                 const corrected = corrections[correctionKey(item)];
 
                 return (
-                  <tr key={`${item.code}-${item.sheet}-${item.address}-${index}`} className="align-top transition-colors hover:bg-surface-secondary/60">
-                    <td className="px-4 py-4">
+                  <tr
+                    key={`${item.code}-${item.sheet}-${item.address}-${index}`}
+                    className="group align-top transition-colors hover:bg-brand-primary-soft/30"
+                  >
+                    <td className="border-l-2 border-transparent px-4 py-4 transition-colors group-hover:border-brand-primary">
                       <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-label-sm font-semibold ${style.className}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
                         {style.label}
@@ -660,11 +737,14 @@ export function ErrorReport() {
             {result?.truncated ? ' (list truncated at 250)' : ''}
           </span>
         </div>
-      </section>
+      </m.section>
 
-      <section className="flex flex-col items-stretch justify-between gap-6 rounded-xl border border-border-subtle bg-surface-primary p-6 shadow-card md:flex-row md:items-center">
+      <m.section
+        variants={pageItem}
+        className="flex flex-col items-stretch justify-between gap-6 rounded-2xl border border-brand-primary-border bg-gradient-lavender p-5 shadow-card sm:p-6 md:flex-row md:items-center"
+      >
         <div className="flex items-center gap-4">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-secondary text-brand-primary">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-brand text-text-inverse shadow-brand-ambient">
             <FileWarning className="h-7 w-7" aria-hidden="true" />
           </span>
           <div>
@@ -734,7 +814,7 @@ export function ErrorReport() {
             </Button>
           )}
         </div>
-      </section>
+      </m.section>
 
       <Dialog open={Boolean(editorItem)} onOpenChange={(open) => !open && setEditorItem(null)}>
         <DialogContent className="max-w-lg">
@@ -799,8 +879,16 @@ export function ErrorReport() {
         </DialogContent>
       </Dialog>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" size="small" onClick={() => navigate('/converter')}>
+      <m.div
+        variants={pageItem}
+        className="flex flex-wrap items-center justify-between gap-3"
+      >
+        <Button
+          variant="ghost"
+          size="small"
+          onClick={() => navigate('/converter')}
+          className="transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-primary-soft hover:text-brand-primary"
+        >
           <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
           Back to Converter
         </Button>
@@ -808,11 +896,12 @@ export function ErrorReport() {
           variant="ghost"
           size="small"
           onClick={() => navigate(`/converter/progress/${jobId}`)}
+          className="transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-primary-soft hover:text-brand-primary"
         >
           <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
           View Processing Pipeline
         </Button>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   );
 }

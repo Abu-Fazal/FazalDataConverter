@@ -397,7 +397,7 @@ export function AdminConversionsPage() {
 
       <m.div variants={pageItem}>
         <Tabs value={status} onValueChange={changeTab}>
-          <TabsList className="gap-1 overflow-x-auto rounded-xl border-0 bg-surface-secondary p-1">
+          <TabsList className="gap-1 overflow-x-auto rounded-xl border-0 bg-surface-secondary p-1" data-lenis-prevent>
             {TABS.map((tab) => (
               <TabsTrigger
                 key={tab.value}

@@ -30,6 +30,7 @@ import { Toaster } from '@/components/ui/toaster.jsx';
 import { TooltipProvider } from '@/components/ui/tooltip.jsx';
 import { SeoManager } from '@/app/SeoManager.jsx';
 import { MotionProvider } from '@/motion/MotionProvider.jsx';
+import { SmoothScrollProvider, getLenis } from '@/motion/SmoothScrollProvider.jsx';
 
 function HomePage() {
   return (
@@ -51,12 +52,22 @@ export function AppShell() {
   const isBlank = pathname === '/login' || pathname.startsWith('/admin');
 
   useEffect(() => {
+    const lenis = getLenis();
     if (!hash) {
-      window.scrollTo(0, 0);
+      if (lenis) {
+        lenis.scrollTo(0, { immediate: true, force: true });
+      } else {
+        window.scrollTo(0, 0);
+      }
       return;
     }
     const target = document.getElementById(decodeURIComponent(hash.slice(1)));
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!target) return;
+    if (lenis) {
+      lenis.scrollTo(target, { offset: 0, duration: 1 });
+    } else {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }, [pathname, hash]);
 
   return (
@@ -126,6 +137,7 @@ export function AppShell() {
 export function AppProviders({ children }) {
   return (
     <MotionProvider>
+      <SmoothScrollProvider />
       <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
     </MotionProvider>
   );

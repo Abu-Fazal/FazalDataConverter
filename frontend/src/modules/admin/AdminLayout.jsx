@@ -105,7 +105,7 @@ function SidebarContent({ system, admin, onNavigate, onSignOut }) {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Admin console navigation">
+      <nav className="flex-1 overflow-y-auto px-3 py-4" data-lenis-prevent aria-label="Admin console navigation">
         <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
           Console
         </p>

@@ -73,7 +73,7 @@ export function OutputReview({
         </div>
       </div>
 
-      <pre className="max-h-80 overflow-auto bg-surface-inverse p-5 font-mono text-[12px] leading-relaxed text-text-inverse">
+      <pre data-lenis-prevent className="max-h-80 overflow-auto bg-surface-inverse p-5 font-mono text-[12px] leading-relaxed text-text-inverse">
         <code>{preview || '// The converted output preview will appear here.'}</code>
       </pre>
 

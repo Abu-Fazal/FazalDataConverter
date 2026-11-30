@@ -380,6 +380,7 @@ export function Navbar() {
 
                     <m.nav
                       className="mt-4 flex-1 space-y-1.5 overflow-y-auto"
+                      data-lenis-prevent
                       aria-label="Mobile navigation"
                       initial="hidden"
                       animate="visible"
