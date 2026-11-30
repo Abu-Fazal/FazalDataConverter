@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import {
   Download,
   Eye,
   Filter,
+  HardDrive,
   Loader2,
+  PieChart,
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserX,
@@ -22,10 +26,24 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { MetricCard } from '@/modules/admin/MetricCard.jsx';
 import { DeleteUserDialog } from '@/modules/admin/DeleteUserDialog.jsx';
 import { UserInspectorDialog } from '@/modules/admin/UserInspectorDialog.jsx';
+import { CHART_COLORS, ChartLegend, DonutChart } from '@/modules/admin/charts.jsx';
 import { adminApi } from '@/modules/admin/admin.api.js';
 import { formatBytes, formatShortDate, ownerInitials, percent } from '@/modules/admin/admin.format.js';
+import { DURATION, EASE, DISTANCE } from '@/motion/tokens.js';
+import { fadeUp, staggerContainer } from '@/motion/variants.js';
+import { cn } from '@/components/ui/utils.js';
 
 const PAGE_SIZE = 10;
+
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.04 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
 
 const ACCOUNT_STATUS = {
   active: { variant: 'success', label: 'Active' },
@@ -36,6 +54,12 @@ const ACCOUNT_STATUS = {
 function successRate(user) {
   if (user.conversions.total === 0) return null;
   return Math.round((user.conversions.completed / user.conversions.total) * 1000) / 10;
+}
+
+function quotaTone(pct) {
+  if (pct >= 90) return 'bg-error-dot';
+  if (pct >= 70) return 'bg-warning-dot';
+  return 'bg-gradient-brand';
 }
 
 export function AdminUsersPage() {
@@ -101,6 +125,20 @@ export function AdminUsersPage() {
   const safePage = Math.min(page, totalPages);
   const visible = users.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
+  const activeFilters = [status, activity, joined].filter((value) => value !== 'all').length;
+
+  const statusSegments = [
+    { label: 'Active', value: metrics?.activeUsers ?? 0, color: CHART_COLORS.success },
+    { label: 'Suspended', value: metrics?.suspendedUsers ?? 0, color: CHART_COLORS.warning },
+    { label: 'Deleted', value: metrics?.deletedUsers ?? 0, color: CHART_COLORS.muted },
+  ].filter((segment) => segment.value > 0);
+
+  const directoryTotal = metrics?.totalUsers ?? users.length;
+
+  const topStorage = [...users]
+    .sort((a, b) => b.storageBytes - a.storageBytes)
+    .slice(0, 5);
+
   const handleSuspend = useCallback(async (user) => {
     setActionId(user.publicId);
     try {
@@ -141,36 +179,88 @@ export function AdminUsersPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
+    <m.div
+      data-motion
+      initial="hidden"
+      animate="visible"
+      variants={pageContainer}
+      className="space-y-6"
+    >
+      <m.section
+        variants={pageItem}
+        aria-labelledby="user-directory-title"
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-deep px-5 py-6 text-white shadow-brand-ambient sm:px-7 sm:py-7"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-brand-primary/30 via-transparent to-accent-pink/15"
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+            backgroundSize: '44px 44px',
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-12 h-52 w-52 rounded-full bg-white/10 blur-3xl"
+        />
+        <Users
+          aria-hidden="true"
+          strokeWidth={1}
+          className="pointer-events-none absolute -bottom-8 -right-6 h-44 w-44 rotate-6 text-white/10"
+        />
+
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="info" dot>
                 Zero file-access policy active
               </Badge>
               <Badge variant="neutral">PRD §8.2 · TRD §4.1</Badge>
+              <span className="text-[11px] text-white/60">
+                {loading ? 'Syncing directory…' : `${users.length} matching accounts`}
+              </span>
             </div>
-            <h2 className="mt-3 text-headline-lg text-text-primary">User Directory &amp; Access Governance</h2>
-            <p className="mt-1 max-w-3xl text-body-sm text-text-secondary">
+            <h2 id="user-directory-title" className="mt-3 text-headline-lg text-white">
+              User Directory &amp; Access Governance
+            </h2>
+            <p className="mt-1 max-w-2xl text-body-sm leading-relaxed text-white/75">
               Manage registered accounts, session lifecycles, and user-level isolation. Admins can view
               activity metadata but have zero access to file contents.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="small" onClick={() => setReloadKey((key) => key + 1)} disabled={loading}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <Button
+              variant="outline"
+              size="small"
+              onClick={() => setReloadKey((key) => key + 1)}
+              disabled={loading}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white focus-visible:ring-white/70"
+            >
+              <RefreshCw className={cn('mr-2 h-4 w-4', loading && 'animate-spin')} aria-hidden="true" />
               Sync
             </Button>
-            <Button size="small" onClick={handleExport} disabled={users.length === 0}>
+            <Button
+              size="small"
+              onClick={handleExport}
+              disabled={users.length === 0}
+              className="bg-surface-primary text-brand-primary-deep shadow-sm hover:bg-surface-secondary"
+            >
               <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-              Export user list (CSV)
+              Export CSV
             </Button>
           </div>
         </div>
-      </section>
+      </m.section>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <m.div
+        variants={staggerContainer(0.06)}
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
         <MetricCard
           label="Total registered"
           value={(metrics?.totalUsers ?? users.length).toLocaleString()}
@@ -203,80 +293,222 @@ export function AdminUsersPage() {
           icon={Trash2}
           tone={metrics?.deletedLast30d ? 'error' : 'neutral'}
         />
-      </div>
+      </m.div>
 
-      <p className="flex items-start gap-2 rounded-xl border border-info-border bg-info-bg px-4 py-3 text-body-sm text-info-text">
+      <m.div
+        variants={pageItem}
+        className="flex items-start gap-2 rounded-xl border border-info-border bg-info-bg px-4 py-3 text-body-sm text-info-text"
+      >
         <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-        Admins can manage identity states and monitor storage consumption, but payloads and conversion
-        outputs remain end-to-end user-isolated.
-      </p>
+        <span>
+          Admins can manage identity states and monitor storage consumption, but payloads and conversion
+          outputs remain end-to-end user-isolated.
+        </span>
+      </m.div>
 
-      <Card className="p-4 sm:p-5">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
-          <div className="min-w-0 flex-1">
-            <label htmlFor="user-search" className="sr-only">
-              Search users
-            </label>
-            <Input
-              id="user-search"
-              icon={Search}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by name, email, or user ID"
-              autoComplete="off"
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.85fr_1.15fr]">
+        <m.section
+          variants={pageItem}
+          aria-labelledby="composition-title"
+          className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card transition-shadow duration-300 hover:shadow-card-hover sm:p-6"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-brand-secondary">
+                <PieChart className="h-3.5 w-3.5" aria-hidden="true" />
+                Composition
+              </p>
+              <h3 id="composition-title" className="mt-1 text-headline-sm text-text-primary">
+                Account status mix
+              </h3>
+              <p className="text-body-sm text-text-secondary">All-time identity distribution.</p>
+            </div>
+            <Badge variant="neutral">{directoryTotal.toLocaleString()} total</Badge>
+          </div>
+
+          <div className="mt-5 flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <DonutChart
+              segments={statusSegments}
+              total={directoryTotal}
+              size={152}
+              thickness={14}
+              centerValue={directoryTotal.toLocaleString()}
+              centerLabel="accounts"
+              ariaLabel="Account status distribution"
+            />
+            <ChartLegend
+              className="w-full sm:max-w-[200px]"
+              items={[
+                {
+                  label: 'Active',
+                  value: (metrics?.activeUsers ?? 0).toLocaleString(),
+                  color: CHART_COLORS.success,
+                },
+                {
+                  label: 'Suspended',
+                  value: (metrics?.suspendedUsers ?? 0).toLocaleString(),
+                  color: CHART_COLORS.warning,
+                },
+                {
+                  label: 'Deleted',
+                  value: (metrics?.deletedUsers ?? 0).toLocaleString(),
+                  color: CHART_COLORS.muted,
+                },
+              ]}
             />
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="sm:w-44">
-              <label htmlFor="user-status" className="sr-only">
-                Filter by status
-              </label>
-              <Select id="user-status" value={status} onChange={(event) => setStatus(event.target.value)}>
-                <option value="all">Status: All</option>
-                <option value="active">Active only</option>
-                <option value="suspended">Suspended only</option>
-                <option value="deleted">Deleted only</option>
-              </Select>
+        </m.section>
+
+        <m.section
+          variants={pageItem}
+          aria-labelledby="storage-title"
+          className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card transition-shadow duration-300 hover:shadow-card-hover sm:p-6"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-accent-cyan-dark">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Storage
+              </p>
+              <h3 id="storage-title" className="mt-1 text-headline-sm text-text-primary">
+                Top storage consumers
+              </h3>
+              <p className="text-body-sm text-text-secondary">
+                Largest quotas in the current filter view.
+              </p>
             </div>
-            <div className="sm:w-44">
-              <label htmlFor="user-activity" className="sr-only">
-                Filter by activity
-              </label>
-              <Select id="user-activity" value={activity} onChange={(event) => setActivity(event.target.value)}>
-                <option value="all">Activity: All levels</option>
-                <option value="active">Active (30 days)</option>
-                <option value="idle">Inactive / zero jobs</option>
-              </Select>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-cyan-soft text-accent-cyan-dark">
+              <HardDrive size={18} aria-hidden="true" />
+            </span>
+          </div>
+
+          {topStorage.length === 0 ? (
+            <div className="mt-5 flex h-[168px] items-center justify-center rounded-xl border border-dashed border-border-subtle bg-surface-secondary/50 px-4 text-center text-body-sm text-text-muted">
+              No storage telemetry for this filter selection.
             </div>
-            <div className="sm:w-44">
-              <label htmlFor="user-joined" className="sr-only">
-                Filter by join date
+          ) : (
+            <m.ul variants={staggerContainer(0.05)} className="mt-4 space-y-3">
+              {topStorage.map((user) => {
+                const pct = user.quotaBytes > 0 ? (user.storageBytes / user.quotaBytes) * 100 : 0;
+                return (
+                  <m.li key={user.publicId} variants={fadeUp} className="group">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-brand text-[10px] font-semibold text-white"
+                          aria-hidden="true"
+                        >
+                          {ownerInitials(user.name)}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-body-sm font-medium text-text-primary">
+                            {user.name}
+                          </span>
+                          <span className="block truncate text-[11px] text-text-muted">{user.email}</span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right text-[11px] tabular-nums text-text-secondary">
+                        {formatBytes(user.storageBytes)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-secondary">
+                      <m.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.min(100, Math.max(pct, user.storageBytes > 0 ? 1 : 0))}%` }}
+                        transition={{ duration: 0.8, ease: EASE, delay: 0.1 }}
+                        className={cn('h-full rounded-full', quotaTone(pct))}
+                      />
+                    </div>
+                  </m.li>
+                );
+              })}
+            </m.ul>
+          )}
+        </m.section>
+      </div>
+
+      <m.div variants={pageItem}>
+        <Card className="relative overflow-hidden p-4 sm:p-5">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-brand"
+          />
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="user-search" className="sr-only">
+                Search users
               </label>
-              <Select id="user-joined" value={joined} onChange={(event) => setJoined(event.target.value)}>
-                <option value="all">Joined: All-time</option>
-                <option value="30d">Last 30 days</option>
-                <option value="quarter">Last quarter</option>
-                <option value="ytd">Year to date</option>
-              </Select>
+              <Input
+                id="user-search"
+                icon={Search}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search by name, email, or user ID"
+                autoComplete="off"
+              />
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="sm:w-44">
+                <label htmlFor="user-status" className="sr-only">
+                  Filter by status
+                </label>
+                <Select id="user-status" value={status} onChange={(event) => setStatus(event.target.value)}>
+                  <option value="all">Status: All</option>
+                  <option value="active">Active only</option>
+                  <option value="suspended">Suspended only</option>
+                  <option value="deleted">Deleted only</option>
+                </Select>
+              </div>
+              <div className="sm:w-44">
+                <label htmlFor="user-activity" className="sr-only">
+                  Filter by activity
+                </label>
+                <Select id="user-activity" value={activity} onChange={(event) => setActivity(event.target.value)}>
+                  <option value="all">Activity: All levels</option>
+                  <option value="active">Active (30 days)</option>
+                  <option value="idle">Inactive / zero jobs</option>
+                </Select>
+              </div>
+              <div className="sm:w-44">
+                <label htmlFor="user-joined" className="sr-only">
+                  Filter by join date
+                </label>
+                <Select id="user-joined" value={joined} onChange={(event) => setJoined(event.target.value)}>
+                  <option value="all">Joined: All-time</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="quarter">Last quarter</option>
+                  <option value="ytd">Year to date</option>
+                </Select>
+              </div>
             </div>
           </div>
-        </div>
-        <p className="mt-3 flex items-center gap-1.5 text-[11px] text-text-muted">
-          <Filter size={12} aria-hidden="true" />
-          Showing {users.length} matching accounts
-        </p>
-      </Card>
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+            <span className="flex items-center gap-1.5">
+              <Filter size={12} aria-hidden="true" />
+              Showing {users.length} matching accounts
+            </span>
+            {activeFilters > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-primary-soft px-2 py-0.5 text-[10px] font-semibold text-brand-primary">
+                {activeFilters} filter{activeFilters > 1 ? 's' : ''} active
+              </span>
+            ) : null}
+          </p>
+        </Card>
+      </m.div>
 
       {error ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error-border bg-error-bg px-4 py-3 text-body-sm text-error-text">
+        <m.div
+          variants={pageItem}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error-border bg-error-bg px-4 py-3 text-body-sm text-error-text"
+        >
           <span>{error}</span>
           <Button size="small" variant="outline" onClick={() => setReloadKey((key) => key + 1)}>
             Retry
           </Button>
-        </div>
+        </m.div>
       ) : null}
 
-      <div className="relative">
+      <m.div variants={pageItem} className="relative">
         {loading ? (
           <div className="absolute inset-0 z-10 flex items-start justify-center rounded-xl bg-surface-primary/60 pt-16">
             <Loader2 className="h-5 w-5 animate-spin text-brand-primary" aria-hidden="true" />
@@ -285,7 +517,7 @@ export function AdminUsersPage() {
         ) : null}
 
         <Table caption="Registered user directory with governance actions">
-          <TableHeader>
+          <TableHeader className="bg-gradient-lavender">
             <TableRow className="hover:bg-transparent">
               <TableHead>User info</TableHead>
               <TableHead>User ID</TableHead>
@@ -302,11 +534,11 @@ export function AdminUsersPage() {
               const quotaPct = user.quotaBytes > 0 ? (user.storageBytes / user.quotaBytes) * 100 : 0;
               const busy = actionId === user.publicId;
               return (
-                <TableRow key={user.publicId}>
-                  <TableCell>
+                <TableRow key={user.publicId} className="group transition-colors hover:bg-brand-primary-soft/40">
+                  <TableCell className="border-l-2 border-transparent transition-colors group-hover:border-brand-primary">
                     <div className="flex items-center gap-3">
                       <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-brand-primary-surface bg-brand-primary-soft text-xs font-semibold text-brand-primary"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-brand text-xs font-semibold text-white shadow-sm transition-transform duration-200 group-hover:scale-105"
                         aria-hidden="true"
                       >
                         {ownerInitials(user.name)}
@@ -333,9 +565,13 @@ export function AdminUsersPage() {
                       aria-valuemax={100}
                       aria-valuenow={Math.round(quotaPct)}
                     >
-                      <div
-                        className="h-full rounded-full bg-gradient-brand"
-                        style={{ width: `${Math.min(100, Math.max(quotaPct, user.storageBytes > 0 ? 1 : 0))}%` }}
+                      <m.div
+                        initial={{ width: 0 }}
+                        animate={{
+                          width: `${Math.min(100, Math.max(quotaPct, user.storageBytes > 0 ? 1 : 0))}%`,
+                        }}
+                        transition={{ duration: 0.7, ease: EASE }}
+                        className={cn('h-full rounded-full', quotaTone(quotaPct))}
                       />
                     </div>
                     <p className="mt-1 text-[11px] text-text-muted">
@@ -425,10 +661,13 @@ export function AdminUsersPage() {
             ) : null}
           </TableBody>
         </Table>
-      </div>
+      </m.div>
 
       {users.length > 0 ? (
-        <div className="flex flex-col gap-3 text-body-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+        <m.div
+          variants={pageItem}
+          className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface-primary px-4 py-3 text-body-sm text-text-secondary shadow-card sm:flex-row sm:items-center sm:justify-between"
+        >
           <span>
             Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, users.length)} of{' '}
             {users.length} users
@@ -442,7 +681,7 @@ export function AdminUsersPage() {
             >
               Previous
             </Button>
-            <span className="px-1 tabular-nums">
+            <span className="rounded-lg bg-surface-secondary px-2.5 py-1 tabular-nums text-text-primary">
               Page {safePage} of {totalPages}
             </span>
             <Button
@@ -454,7 +693,7 @@ export function AdminUsersPage() {
               Next
             </Button>
           </div>
-        </div>
+        </m.div>
       ) : null}
 
       <UserInspectorDialog
@@ -475,6 +714,6 @@ export function AdminUsersPage() {
           setReloadKey((key) => key + 1);
         }}
       />
-    </div>
+    </m.div>
   );
 }

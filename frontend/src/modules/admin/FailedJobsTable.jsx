@@ -40,7 +40,7 @@ export function FailedJobsTable({ jobs = [], loading = false }) {
         </div>
       ) : (
         <Table caption="Recent failed conversion jobs (metadata only)">
-          <TableHeader>
+          <TableHeader className="bg-gradient-lavender">
             <TableRow className="hover:bg-transparent">
               <TableHead>File</TableHead>
               <TableHead>Owner</TableHead>
@@ -50,8 +50,8 @@ export function FailedJobsTable({ jobs = [], loading = false }) {
           </TableHeader>
           <TableBody>
             {jobs.map((job) => (
-              <TableRow key={job.id}>
-                <TableCell>
+              <TableRow key={job.id} className="group transition-colors hover:bg-error-bg/40">
+                <TableCell className="border-l-2 border-transparent transition-colors group-hover:border-error-dot">
                   <div className="flex items-start gap-2">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-error-text" aria-hidden="true" />
                     <div className="min-w-0">

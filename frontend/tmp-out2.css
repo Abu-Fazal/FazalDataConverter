@@ -1,0 +1,19 @@
+.aria-expanded\:bg-surface-primary[aria-expanded="true"] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(255 255 255 / var(--tw-bg-opacity, 1))
+}
+
+@supports (display:grid) {
+  .supports-\[display\:grid\]\:grid {
+    display: grid
+  }
+}
+
+.\[\&\>\*\]\:p-2>* {
+  padding: 0.5rem
+}
+
+.\[\&\[data-x\=y\]\]\:bg-surface-primary[data-x=y] {
+  --tw-bg-opacity: 1;
+  background-color: rgb(255 255 255 / var(--tw-bg-opacity, 1))
+}

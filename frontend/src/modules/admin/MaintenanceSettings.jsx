@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import {
   Activity,
   Clock,
@@ -8,7 +9,6 @@ import {
   Loader2,
   RotateCcw,
   Save,
-  Settings2,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -32,8 +32,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.jsx';
+import { MetricCard } from '@/modules/admin/MetricCard.jsx';
+import { CHART_COLORS, DonutChart } from '@/modules/admin/charts.jsx';
 import { adminApi } from '@/modules/admin/admin.api.js';
-import { formatBytes, formatDateTime } from '@/modules/admin/admin.format.js';
+import { formatBytes, formatDateTime, percent } from '@/modules/admin/admin.format.js';
+import { DURATION, EASE, DISTANCE } from '@/motion/tokens.js';
+import { staggerContainer } from '@/motion/variants.js';
+import { cn } from '@/components/ui/utils.js';
 
 const NUMERIC_FIELDS = [
   'maxFileSizeMb',
@@ -62,6 +67,16 @@ const ICONS = {
   quarantineHours: ShieldAlert,
 };
 
+const pageContainer = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.07, delayChildren: 0.04 } },
+};
+
+const pageItem = {
+  hidden: { opacity: 0, y: DISTANCE.md },
+  visible: { opacity: 1, y: 0, transition: { duration: DURATION.slow, ease: EASE } },
+};
+
 function emptyForm() {
   return NUMERIC_FIELDS.reduce((accumulator, field) => ({ ...accumulator, [field]: 0 }), {});
 }
@@ -76,6 +91,35 @@ function validate(form) {
     }
   });
   return issues;
+}
+
+function Meter({ label, detail, pct, tone }) {
+  const width = Math.min(100, Math.max(0, pct));
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-3 text-body-sm">
+        <span className="text-text-secondary">{label}</span>
+        <span className="tabular-nums font-medium text-text-primary">{detail}</span>
+      </div>
+      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-surface-secondary">
+        <m.div
+          initial={{ width: 0 }}
+          animate={{ width: `${width}%` }}
+          transition={{ duration: 0.8, ease: EASE, delay: 0.15 }}
+          className={cn('h-full rounded-full', tone)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SnapshotRow({ label, children }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-body-sm transition-colors hover:bg-surface-secondary/70">
+      <span className="text-text-secondary">{label}</span>
+      <span className="text-right font-medium tabular-nums text-text-primary">{children}</span>
+    </div>
+  );
 }
 
 /**
@@ -244,29 +288,90 @@ export function AdminSettingsPage() {
 
   const configAge = settings?.updatedAt ? formatDateTime(settings.updatedAt) : 'Factory defaults';
 
+  const memoryLimit = system?.memory?.limitMb || 0;
+  const memoryUsed = system?.memory?.usedMb || 0;
+  const memoryPct = memoryLimit ? (memoryUsed / memoryLimit) * 100 : 0;
+  const memoryTone =
+    memoryPct >= 85 ? 'bg-error-dot' : memoryPct >= 70 ? 'bg-warning-dot' : 'bg-gradient-progress';
+
   return (
-    <div className="space-y-6">
-      <section className="rounded-xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
+    <m.div
+      data-motion
+      initial="hidden"
+      animate="visible"
+      variants={pageContainer}
+      className="space-y-6"
+    >
+      <m.section
+        variants={pageItem}
+        aria-labelledby="settings-title"
+        className="relative isolate overflow-hidden rounded-2xl bg-gradient-deep px-5 py-6 text-white shadow-brand-ambient sm:px-7 sm:py-7"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute inset-0 bg-gradient-to-tr via-transparent',
+            maintenance
+              ? 'from-warning/25 to-accent-pink/15'
+              : 'from-accent-cyan/25 to-brand-primary/20',
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+            backgroundSize: '44px 44px',
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-12 h-52 w-52 rounded-full bg-white/10 blur-3xl"
+        />
+        <Wrench
+          aria-hidden="true"
+          strokeWidth={1}
+          className="pointer-events-none absolute -bottom-8 -right-6 h-44 w-44 rotate-6 text-white/10"
+        />
+
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={maintenance ? 'warning' : 'success'} dot>
+              <Badge variant={maintenance ? 'warning' : 'success'} dot pulse={maintenance}>
                 {maintenance ? 'Maintenance mode active' : 'Operational'}
               </Badge>
               <Badge variant="neutral">PRD §3.4 · PRD §3.7</Badge>
+              <span className="text-[11px] text-white/60">
+                Last updated: {configAge}
+                {settings?.updatedBy ? ` · ${settings.updatedBy}` : ''}
+              </span>
             </div>
-            <h2 className="mt-3 text-headline-lg text-text-primary">System Configuration &amp; Maintenance</h2>
-            <p className="mt-1 max-w-3xl text-body-sm text-text-secondary">
+            <h2 id="settings-title" className="mt-3 text-headline-lg text-white">
+              System Configuration &amp; Maintenance
+            </h2>
+            <p className="mt-1 max-w-2xl text-body-sm leading-relaxed text-white/75">
               Tune engine thresholds and control platform availability. Every configuration change and
               maintenance toggle is written to the immutable security ledger.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="small" onClick={() => setResetOpen(true)} disabled={saving || resetting}>
+            <Button
+              variant="outline"
+              size="small"
+              onClick={() => setResetOpen(true)}
+              disabled={saving || resetting}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white focus-visible:ring-white/70"
+            >
               <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
               Reset defaults
             </Button>
-            <Button size="small" onClick={handleSave} disabled={saving || !dirty}>
+            <Button
+              size="small"
+              onClick={handleSave}
+              disabled={saving || !dirty}
+              className="bg-surface-primary text-brand-primary-deep shadow-sm hover:bg-surface-secondary"
+            >
               {saving ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
@@ -276,24 +381,72 @@ export function AdminSettingsPage() {
             </Button>
           </div>
         </div>
-      </section>
+      </m.section>
+
+      <m.div
+        variants={staggerContainer(0.06)}
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <MetricCard
+          label="Maximum upload size"
+          value={`${Number(form.maxFileSizeMb) || 0} MB`}
+          hint={`Hard cap · allowed ${LIMITS.maxFileSizeMb.min}–${LIMITS.maxFileSizeMb.max} MB`}
+          icon={HardDrive}
+          tone="brand"
+        />
+        <MetricCard
+          label="SLA targets"
+          value={`${Number(form.smallFileSlaSeconds) || 0}s / ${Number(form.largeFileSlaSeconds) || 0}s`}
+          hint="Small files / large files"
+          icon={Timer}
+          tone="info"
+        />
+        <MetricCard
+          label="Engine memory ceiling"
+          value={`${Number(form.memoryLimitMb) || 0} MB`}
+          hint="Soft alert threshold for workers"
+          icon={Cpu}
+          tone="success"
+        />
+        <MetricCard
+          label="Failed-file quarantine"
+          value={`${Number(form.quarantineHours) || 0}h`}
+          hint={`Nesting depth · ${Number(form.maxNestingDepth) || 0} levels`}
+          icon={ShieldAlert}
+          tone="warning"
+        />
+      </m.div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card className="p-5 xl:col-span-2">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-5 w-5 text-brand-primary" aria-hidden="true" />
-            <h3 className="text-label-lg font-semibold text-text-primary">Engine limits</h3>
-            {dirty ? <Badge variant="warning">Unsaved changes</Badge> : null}
+        <m.section
+          variants={pageItem}
+          aria-labelledby="engine-limits-title"
+          className="relative overflow-hidden rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card sm:p-6 xl:col-span-2"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-brand"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-primary-soft text-brand-primary">
+                <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h3 id="engine-limits-title" className="text-label-lg font-semibold text-text-primary">
+                  Engine limits
+                </h3>
+                <p className="text-[11px] text-text-muted">Server-enforced and re-validated on every save.</p>
+              </div>
+            </div>
+            {dirty ? <Badge variant="warning">Unsaved changes</Badge> : <Badge variant="neutral">In sync</Badge>}
           </div>
-          <p className="mt-1 text-body-sm text-text-secondary">
-            Range limits are enforced server-side and re-validated on every save.
-          </p>
 
           <div className="mt-5 space-y-6">
-            <div>
+            <div className="rounded-xl border border-border-subtle bg-surface-secondary/40 p-4">
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <Label htmlFor="max-file-size">Maximum upload size</Label>
-                <span className="text-label-lg font-semibold tabular-nums text-brand-primary">
+                <span className="rounded-lg bg-surface-primary px-2.5 py-1 text-label-lg font-semibold tabular-nums text-brand-primary shadow-sm">
                   {Number(form.maxFileSizeMb) || 0} MB
                 </span>
               </div>
@@ -306,7 +459,7 @@ export function AdminSettingsPage() {
                 value={Number(form.maxFileSizeMb) || LIMITS.maxFileSizeMb.min}
                 onChange={(event) => updateField('maxFileSizeMb', event.target.value)}
                 aria-valuetext={`${Number(form.maxFileSizeMb) || 0} megabytes`}
-                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-secondary accent-brand-primary"
+                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-gradient-to-r from-brand-primary to-brand-secondary accent-brand-primary"
               />
               <div className="mt-1 flex justify-between text-[11px] text-text-muted">
                 <span>{LIMITS.maxFileSizeMb.min} MB</span>
@@ -320,7 +473,10 @@ export function AdminSettingsPage() {
                 const limits = LIMITS[field];
                 const Icon = ICONS[field];
                 return (
-                  <div key={field}>
+                  <div
+                    key={field}
+                    className="rounded-xl border border-border-subtle bg-surface-secondary/40 p-3 transition-colors hover:border-brand-primary-surface hover:bg-surface-secondary/70"
+                  >
                     <Label htmlFor={`field-${field}`} className="flex items-center gap-1.5">
                       <Icon size={14} className="text-text-muted" aria-hidden="true" />
                       {limits.label}
@@ -355,14 +511,40 @@ export function AdminSettingsPage() {
               </ul>
             ) : null}
           </div>
-        </Card>
+        </m.section>
 
         <div className="space-y-6">
-          <Card className={`p-5 ${maintenance ? 'border-warning-border' : ''}`}>
+          <m.section
+            variants={pageItem}
+            aria-labelledby="maintenance-title"
+            className={cn(
+              'relative overflow-hidden rounded-2xl border bg-surface-primary p-5 shadow-card transition-shadow duration-300 hover:shadow-card-hover',
+              maintenance ? 'border-warning-border' : 'border-border-subtle',
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute inset-x-0 top-0 h-0.5',
+                maintenance ? 'bg-warning-dot' : 'bg-gradient-aurora',
+              )}
+            />
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Wrench className="h-5 w-5 text-brand-primary" aria-hidden="true" />
-                <h3 className="text-label-lg font-semibold text-text-primary">Maintenance mode</h3>
+                <span
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-lg',
+                    maintenance ? 'bg-warning-bg text-warning-text' : 'bg-brand-primary-soft text-brand-primary',
+                  )}
+                >
+                  <Wrench className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 id="maintenance-title" className="text-label-lg font-semibold text-text-primary">
+                    Maintenance mode
+                  </h3>
+                  <p className="text-[11px] text-text-muted">Requires explicit confirmation</p>
+                </div>
               </div>
               <Switch
                 checked={maintenance}
@@ -372,7 +554,7 @@ export function AdminSettingsPage() {
             </div>
             <p className="mt-2 text-body-sm text-text-secondary">
               When enabled, guests and registered users receive a 503 maintenance response. Admins
-              retain full console access. Requires explicit confirmation.
+              retain full console access.
             </p>
 
             <div className="mt-4 rounded-lg border border-border-subtle bg-surface-app px-3 py-2 text-[11px] leading-5 text-text-secondary">
@@ -424,55 +606,88 @@ export function AdminSettingsPage() {
             >
               {maintenance ? 'Disable maintenance mode' : 'Enable maintenance mode'}
             </Button>
-          </Card>
+          </m.section>
 
-          <Card className="p-5">
+          <m.section
+            variants={pageItem}
+            aria-labelledby="snapshot-title"
+            className="rounded-2xl border border-border-subtle bg-surface-primary p-5 shadow-card transition-shadow duration-300 hover:shadow-card-hover"
+          >
             <div className="flex items-center gap-2">
-              <Activity className="h-5 w-5 text-brand-primary" aria-hidden="true" />
-              <h3 className="text-label-lg font-semibold text-text-primary">Live engine snapshot</h3>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-cyan-soft text-accent-cyan-dark">
+                <Activity className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h3 id="snapshot-title" className="text-label-lg font-semibold text-text-primary">
+                  Live engine snapshot
+                </h3>
+                <p className="text-[11px] text-text-muted">Read-only runtime telemetry</p>
+              </div>
             </div>
-            <dl className="mt-3 space-y-2 text-body-sm">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-secondary">Service status</dt>
-                <dd>
-                  <Badge variant={maintenance ? 'warning' : 'success'} dot>
-                    {maintenance ? 'Maintenance' : 'Operational'}
-                  </Badge>
-                </dd>
+
+            <div className="mt-4 flex items-center gap-4">
+              <DonutChart
+                segments={[
+                  {
+                    label: 'Memory',
+                    value: Math.min(100, memoryPct),
+                    color:
+                      memoryPct >= 85
+                        ? CHART_COLORS.error
+                        : memoryPct >= 70
+                          ? CHART_COLORS.warning
+                          : CHART_COLORS.cyan,
+                  },
+                ]}
+                total={100}
+                size={108}
+                thickness={11}
+                centerValue={percent(memoryPct)}
+                centerLabel="memory"
+                ariaLabel={`Engine memory usage ${percent(memoryPct)}`}
+              />
+              <div className="min-w-0 flex-1">
+                <Meter
+                  label="Memory (RSS)"
+                  detail={`${memoryUsed} / ${memoryLimit} MB`}
+                  pct={memoryPct}
+                  tone={memoryTone}
+                />
+                <p className="mt-2 text-[11px] leading-4 text-text-muted">
+                  Soft ceiling set to {Number(form.memoryLimitMb) || 0} MB in engine limits.
+                </p>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-secondary">Storage used</dt>
-                <dd className="tabular-nums text-text-primary">{formatBytes(system?.storage?.usedBytes)}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-secondary">Memory (RSS)</dt>
-                <dd className="tabular-nums text-text-primary">
-                  {system?.memory?.usedMb ?? 0} MB / {system?.memory?.limitMb ?? 0} MB
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-secondary">Active jobs</dt>
-                <dd className="tabular-nums text-text-primary">{system?.activeJobs ?? 0}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-text-secondary">Last mutation</dt>
-                <dd className="text-text-primary">
-                  {system?.lastConfigMutation?.at
-                    ? `${formatDateTime(system.lastConfigMutation.at)} · ${system.lastConfigMutation.by || 'system'}`
-                    : 'None this session'}
-                </dd>
-              </div>
+            </div>
+
+            <dl className="mt-3 border-t border-border-faint pt-2 text-body-sm">
+              <SnapshotRow label="Service status">
+                <Badge variant={maintenance ? 'warning' : 'success'} dot>
+                  {maintenance ? 'Maintenance' : 'Operational'}
+                </Badge>
+              </SnapshotRow>
+              <SnapshotRow label="Storage used">{formatBytes(system?.storage?.usedBytes)}</SnapshotRow>
+              <SnapshotRow label="Active jobs">{system?.activeJobs ?? 0}</SnapshotRow>
+              <SnapshotRow label="Last mutation">
+                {system?.lastConfigMutation?.at
+                  ? `${formatDateTime(system.lastConfigMutation.at)} · ${system.lastConfigMutation.by || 'system'}`
+                  : 'None this session'}
+              </SnapshotRow>
             </dl>
-          </Card>
+          </m.section>
         </div>
       </div>
 
-      <p className="flex items-start gap-2 rounded-xl border border-info-border bg-info-bg px-4 py-3 text-[11px] leading-5 text-info-text">
+      <m.p
+        variants={pageItem}
+        className="flex items-start gap-2 rounded-xl border border-info-border bg-info-bg px-4 py-3 text-[11px] leading-5 text-info-text"
+      >
         <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-        Configuration state {configAge === 'Factory defaults' ? 'uses factory defaults' : `was last updated ${configAge}`}
-        {settings?.updatedBy ? ` by ${settings.updatedBy}` : ''}. Limits are validated against the schema on the
-        server before they apply.
-      </p>
+        <span>
+          Configuration state {configAge === 'Factory defaults' ? 'uses factory defaults' : `was last updated ${configAge}`}
+          {settings?.updatedBy ? ` by ${settings.updatedBy}` : ''}. Limits are validated against the schema on the
+          server before they apply.
+        </span>
+      </m.p>
 
       <Dialog
         open={maintenanceOpen}
@@ -579,6 +794,6 @@ export function AdminSettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </m.div>
   );
 }
