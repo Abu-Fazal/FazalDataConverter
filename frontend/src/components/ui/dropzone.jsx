@@ -55,6 +55,7 @@ export function Dropzone({ onFileChange, accept = '.xlsx,.xls,.xlsm,.json,.js,.b
         ref={inputRef}
         type="file"
         accept={accept}
+        aria-label="Choose a spreadsheet file"
         className="sr-only"
         onChange={handleFileInputChange}
         disabled={disabled}

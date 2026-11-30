@@ -42,7 +42,11 @@ describe('prerendered accessibility landmarks', () => {
 
     expect(home).toMatch(/<nav[^>]+aria-label=["']Main navigation["']/i);
     expect(home).toMatch(/aria-expanded=["']false["']/);
-    expect(home).toMatch(/aria-controls=["']mobile-menu["']/);
+    // The drawer is portalled and only mounted while open, so aria-controls is
+    // emitted conditionally: pointing at a missing id fails ARIA validation.
+    expect(readFrontendFile('src/components/layout/Navbar.jsx')).toMatch(
+      /aria-controls=\{isMenuOpen \? 'mobile-menu' : undefined\}/
+    );
     expect(home).toMatch(/<footer\b/i);
   });
 
@@ -148,13 +152,29 @@ describe('design-token contrast (WCAG)', () => {
     }
   });
 
-  it('keeps the PRD supporting-text token at AA large / UI contrast', () => {
-    // PRD §10.5 and TRD §5 pin --color-text-muted to #85869B (3.57:1 on white).
-    // The token is used for supporting text and icons, so the UI threshold is
-    // enforced here; the 4.5:1 normal-text target is recorded in STATE.md as a
-    // palette conflict for design sign-off.
-    expect(tokens['text-muted'].toLowerCase()).toBe('#85869b');
-    expect(contrastRatio(tokens['text-muted'], tokens['surface-primary'])).toBeGreaterThanOrEqual(3);
+  it('meets AA 4.5:1 for supporting text on every light surface', () => {
+    // PRD §10.5 originally pinned --color-text-muted to #85869B (3.57:1 on
+    // white). That fails WCAG 1.4.3 for the 11-13px label text it is used on,
+    // so it was darkened to #63647A (and text-subtle to #6B6C7E) for the
+    // Lighthouse accessibility 100% target.
+    const surfaces = ['surface-primary', 'surface-secondary', 'surface-tertiary', 'surface-app'];
+    for (const foreground of ['text-muted', 'text-subtle']) {
+      for (const background of surfaces) {
+        expect(
+          contrastRatio(tokens[foreground], tokens[background]),
+          `${foreground} on ${background}`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps the darkened accent text tokens AA on their soft surfaces', () => {
+    expect(
+      contrastRatio(tokens['accent-cyan-dark'], tokens['accent-cyan-soft'])
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(tokens['accent-pink-dark'], tokens['accent-pink-soft'])
+    ).toBeGreaterThanOrEqual(4.5);
   });
 
   it('meets 3:1 for focus and input boundaries', () => {

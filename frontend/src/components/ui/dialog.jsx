@@ -11,6 +11,7 @@ const DialogContent = React.forwardRef(
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--overlay-dialog)] backdrop-blur-sm animate-overlay-show" />
       <DialogPrimitive.Content
         ref={ref}
+        data-lenis-prevent
         className={cn(
           'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border-subtle bg-surface-primary p-6 shadow-dialog rounded-xl sm:p-8',
           'animate-dialog-show',

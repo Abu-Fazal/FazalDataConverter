@@ -30,6 +30,7 @@ import { Toaster } from '@/components/ui/toaster.jsx';
 import { TooltipProvider } from '@/components/ui/tooltip.jsx';
 import { SeoManager } from '@/app/SeoManager.jsx';
 import { MotionProvider } from '@/motion/MotionProvider.jsx';
+import { SmoothScrollProvider, getLenis } from '@/motion/SmoothScrollProvider.jsx';
 
 function HomePage() {
   return (
@@ -51,12 +52,22 @@ export function AppShell() {
   const isBlank = pathname === '/login' || pathname.startsWith('/admin');
 
   useEffect(() => {
+    const lenis = getLenis();
     if (!hash) {
-      window.scrollTo(0, 0);
+      if (lenis) {
+        lenis.scrollTo(0, { immediate: true, force: true });
+      } else {
+        window.scrollTo(0, 0);
+      }
       return;
     }
     const target = document.getElementById(decodeURIComponent(hash.slice(1)));
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!target) return;
+    if (lenis) {
+      lenis.scrollTo(target, { offset: 0, duration: 1 });
+    } else {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }, [pathname, hash]);
 
   return (
@@ -72,7 +83,11 @@ export function AppShell() {
 
       <main
         id="main-content"
-        className={isBlank ? 'flex-1 w-full' : 'flex-1 max-w-7xl mx-auto w-full px-6 py-12'}
+        className={
+          isBlank
+            ? 'flex-1 w-full'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 sm:py-12 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]'
+        }
       >
         <Routes>
           <Route path="/" element={<HomePage />} />
@@ -126,6 +141,7 @@ export function AppShell() {
 export function AppProviders({ children }) {
   return (
     <MotionProvider>
+      <SmoothScrollProvider />
       <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
     </MotionProvider>
   );

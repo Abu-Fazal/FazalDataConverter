@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Reveal } from '@/motion/Reveal.jsx';
+import { scrollToTop as smoothScrollToTop } from '@/motion/SmoothScrollProvider.jsx';
 import { cn } from '@/components/ui/utils.js';
 import { DURATION, EASE } from '@/motion/tokens.js';
 
@@ -118,7 +119,7 @@ function TableOfContents({ sections, activeId, progress, readMinutes, effective 
           />
         </div>
 
-        <div className="mt-3 flex gap-2 overflow-x-auto pb-1 lg:hidden">
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-1 lg:hidden" data-lenis-prevent>
           {sections.map((section, index) => {
             const isActive = section.id === activeId;
             return (
@@ -140,7 +141,7 @@ function TableOfContents({ sections, activeId, progress, readMinutes, effective 
           })}
         </div>
 
-        <ol className="mt-2 hidden space-y-0.5 lg:block lg:max-h-[min(60vh,520px)] lg:overflow-y-auto lg:pr-1">
+        <ol className="mt-2 hidden space-y-0.5 lg:block lg:max-h-[min(60vh,520px)] lg:overflow-y-auto lg:pr-1" data-lenis-prevent>
           {sections.map((section, index) => {
             const isActive = section.id === activeId;
             return (
@@ -297,8 +298,8 @@ export function LegalDocPage({ doc }) {
   const HeroIcon = doc.heroIcon;
   const firstSectionId = sections[0]?.id;
 
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  const handleScrollToTop = () => {
+    smoothScrollToTop({ smooth: !reduceMotion });
   };
 
   return (
@@ -502,7 +503,7 @@ export function LegalDocPage({ doc }) {
 
       <m.button
         type="button"
-        onClick={scrollToTop}
+        onClick={handleScrollToTop}
         initial={false}
         animate={showTop ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
         transition={reduceMotion ? { duration: 0 } : { duration: DURATION.base }}

@@ -40,7 +40,7 @@ export function SecurityLogsTable({ logs = [], loading = false }) {
         </div>
       ) : (
         <Table caption="Latest immutable security events">
-          <TableHeader>
+          <TableHeader className="bg-gradient-lavender">
             <TableRow className="hover:bg-transparent">
               <TableHead>Event</TableHead>
               <TableHead>Actor / IP</TableHead>
@@ -50,8 +50,8 @@ export function SecurityLogsTable({ logs = [], loading = false }) {
           </TableHeader>
           <TableBody>
             {logs.map((event) => (
-              <TableRow key={event.id}>
-                <TableCell>
+              <TableRow key={event.id} className="group transition-colors hover:bg-brand-primary-soft/40">
+                <TableCell className="border-l-2 border-transparent transition-colors group-hover:border-brand-primary">
                   <Badge variant={eventTone(event.eventType)}>{eventLabel(event.eventType)}</Badge>
                 </TableCell>
                 <TableCell className="text-body-sm text-text-secondary">

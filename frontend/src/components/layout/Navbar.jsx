@@ -138,7 +138,7 @@ export function Navbar() {
           : 'border-transparent bg-surface-primary/80',
       )}
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]">
         <m.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -311,7 +311,7 @@ export function Navbar() {
             type="button"
             aria-label={isMenuOpen ? 'Close main menu' : 'Open main menu'}
             aria-expanded={isMenuOpen}
-            aria-controls="mobile-menu"
+            aria-controls={isMenuOpen ? 'mobile-menu' : undefined}
             onClick={() => (isMenuOpen ? closeMenu() : setIsMenuOpen(true))}
             whileTap={{ scale: 0.94 }}
             transition={{ duration: DURATION.fast, ease: EASE }}
@@ -380,6 +380,7 @@ export function Navbar() {
 
                     <m.nav
                       className="mt-4 flex-1 space-y-1.5 overflow-y-auto"
+                      data-lenis-prevent
                       aria-label="Mobile navigation"
                       initial="hidden"
                       animate="visible"

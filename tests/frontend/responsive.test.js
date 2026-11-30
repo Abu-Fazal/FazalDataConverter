@@ -42,7 +42,8 @@ describe('viewport and fluid layout', () => {
 
     expect(app).toMatch(/max-w-7xl/);
     expect(app).toMatch(/w-full/);
-    expect(app).not.toMatch(/\bw-\[(?:1[0-9]{3}|[2-9][0-9]{2})px\]/);
+    // Fixed widths are banned; breakpoint max-width caps on the fluid shell are not.
+    expect(app).not.toMatch(/(?<!max-)\bw-\[(?:1[0-9]{3}|[2-9][0-9]{2})px\]/);
   });
 
   it('keeps the smallest supported width free of sub-320px fixed elements', () => {

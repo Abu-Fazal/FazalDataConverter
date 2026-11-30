@@ -73,7 +73,7 @@ export function SheetSelectorModal({ open, onOpenChange, file, sheets = [], sele
           <Layers className="h-6 w-6 text-brand-primary" aria-hidden="true" />
         </div>
 
-        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+        <div className="max-h-72 space-y-2 overflow-y-auto pr-1" data-lenis-prevent>
           {sheets.map((sheet) => {
             const hidden = sheet.visibility && sheet.visibility !== 'visible';
             const rows = sheet.dataRows ?? sheet.rows ?? 0;
