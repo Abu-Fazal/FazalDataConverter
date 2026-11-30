@@ -70,7 +70,7 @@ export function HeroSection() {
           <m.h1
             id="hero-heading"
             variants={heroItem}
-            className="mt-5 text-display-lg-mobile text-text-primary sm:text-display-lg lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.03em]"
+            className="mt-5 text-display-lg-mobile text-text-primary sm:text-display-lg lg:text-[44px] lg:leading-[52px] lg:tracking-[-0.03em] 2xl:text-[52px] 2xl:leading-[60px]"
           >
             Secure Excel &amp; JSON{' '}
             <span className="bg-gradient-brand bg-clip-text text-transparent">Converter</span>

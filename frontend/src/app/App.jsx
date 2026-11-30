@@ -83,7 +83,11 @@ export function AppShell() {
 
       <main
         id="main-content"
-        className={isBlank ? 'flex-1 w-full' : 'flex-1 max-w-7xl mx-auto w-full px-6 py-12'}
+        className={
+          isBlank
+            ? 'flex-1 w-full'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-6 sm:py-12 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]'
+        }
       >
         <Routes>
           <Route path="/" element={<HomePage />} />

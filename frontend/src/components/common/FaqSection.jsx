@@ -10,7 +10,7 @@ export function FaqSection() {
 
   return (
     <section aria-labelledby="faq-heading" className="mx-auto max-w-5xl">
-      <Reveal className="rounded-2xl border border-border-subtle bg-surface-primary p-6 shadow-card sm:p-8">
+      <Reveal className="rounded-2xl border border-border-subtle bg-surface-primary p-4 shadow-card sm:p-8">
         <p className="text-label-sm uppercase tracking-[0.14em] text-brand-primary">
           Frequently asked
         </p>
@@ -45,11 +45,11 @@ export function FaqSection() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => setOpenIndex(isOpen ? null : index)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-primary/40 sm:py-5"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-primary/40 sm:gap-4 sm:px-5 sm:py-5"
                   >
                     <span
                       className={cn(
-                        'text-body-md font-semibold transition-colors duration-200 sm:text-body-lg',
+                        'min-w-0 break-words text-body-md font-semibold transition-colors duration-200 sm:text-body-lg',
                         isOpen ? 'text-brand-primary' : 'text-text-primary',
                       )}
                     >
@@ -78,7 +78,7 @@ export function FaqSection() {
                   )}
                 >
                   <div className="overflow-hidden">
-                    <p className="px-5 pb-5 pr-12 text-body-sm leading-relaxed text-text-secondary sm:text-body-md">
+                    <p className="break-words px-4 pb-5 pr-10 text-body-sm leading-relaxed text-text-secondary sm:px-5 sm:pr-12 sm:text-body-md">
                       {item.answer}
                     </p>
                   </div>

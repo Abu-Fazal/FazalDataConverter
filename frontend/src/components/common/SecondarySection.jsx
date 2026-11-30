@@ -62,7 +62,7 @@ export function SecondarySection() {
               >
                 <Icon className="h-6 w-6" aria-hidden="true" />
               </span>
-              <h3 className="mt-4 text-headline-sm text-text-primary">{feature.title}</h3>
+              <h2 className="mt-4 text-headline-sm text-text-primary">{feature.title}</h2>
               <p className="mt-2 text-body-sm leading-relaxed text-text-secondary">
                 {feature.description}
               </p>

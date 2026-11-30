@@ -32,12 +32,12 @@
   --color-accent-blue-soft: #eff6ff;
   --color-accent-blue-border: #bfdbfe;
   --color-accent-cyan: #06b6d4;
-  --color-accent-cyan-dark: #0891b2;
+  --color-accent-cyan-dark: #0e7490;
   --color-accent-cyan-light: #67e8f9;
   --color-accent-cyan-soft: #ecfeff;
   --color-accent-cyan-border: #a5f3fc;
   --color-accent-pink: #ec4899;
-  --color-accent-pink-dark: #db2777;
+  --color-accent-pink-dark: #be185d;
   --color-accent-pink-light: #f9a8d4;
   --color-accent-pink-soft: #fdf2f8;
   --color-accent-pink-border: #fbcfe8;
@@ -55,8 +55,8 @@
   /* Text */
   --color-text-primary: #151525;
   --color-text-secondary: #55566f;
-  --color-text-muted: #85869b;
-  --color-text-subtle: #a1a1b5;
+  --color-text-muted: #63647a;
+  --color-text-subtle: #6b6c7e;
   --color-text-disabled: #b8bac9;
   --color-text-inverse: #ffffff;
   --color-text-brand: #5145e5;
@@ -85,7 +85,7 @@
 
   /* Inputs */
   --color-input-bg: #ffffff;
-  --color-input-placeholder: #85869b;
+  --color-input-placeholder: #6b6c7e;
   --color-input-border: #e6e8f0;
   --color-input-border-hover: #c5c8d8;
   --color-input-border-focus: #6366f1;

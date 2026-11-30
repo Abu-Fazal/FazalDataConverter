@@ -36,19 +36,20 @@ export function SmoothScrollProvider() {
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
 
-    const lenis = new Lenis({
-      lerp: 0.085,
-      duration: 1.15,
-      smoothWheel: true,
-      wheelMultiplier: 1,
-      syncTouch: true,
-      syncTouchLerp: 0.075,
-      touchMultiplier: 1.5,
-      touchInertiaMultiplier: 28,
-      autoRaf: false,
-      autoResize: true,
-    });
-    lenisInstance = lenis;
+    // Touch-only devices keep native momentum scrolling: hijacking touch with
+    // Lenis costs a JS frame every 16ms and makes phones measurably slower.
+    const coarseOnly = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    const lenis = coarseOnly
+      ? null
+      : new Lenis({
+          lerp: 0.085,
+          duration: 1.15,
+          smoothWheel: true,
+          wheelMultiplier: 1,
+          autoRaf: false,
+          autoResize: true,
+        });
+    if (lenis) lenisInstance = lenis;
 
     // In-page hash links (legal TOC, footer deep links) glide instead of jumping.
     const onAnchorClick = (event) => {
@@ -61,9 +62,17 @@ export function SmoothScrollProvider() {
       if (!target) return;
       event.preventDefault();
       window.history.pushState(null, '', `#${id}`);
-      lenis.scrollTo(target, { duration: 1 });
+      if (lenis) {
+        lenis.scrollTo(target, { duration: 1 });
+      } else {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     };
     document.addEventListener('click', onAnchorClick);
+
+    if (!lenis) {
+      return () => document.removeEventListener('click', onAnchorClick);
+    }
 
     // Radix dialogs, the mobile nav drawer and the admin drawer lock body
     // scrolling inline; pause Lenis so wheel input cannot fight the lock.

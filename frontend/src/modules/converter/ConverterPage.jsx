@@ -741,6 +741,7 @@ export function ConverterPage() {
                 id="converter-file-input"
                 type="file"
                 accept={activeDirection.accept}
+                aria-label="Replace the current spreadsheet file"
                 className="sr-only"
                 onChange={(event) => {
                   const nextFile = event.target.files?.[0];

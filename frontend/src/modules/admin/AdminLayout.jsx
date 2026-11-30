@@ -301,14 +301,14 @@ export function AdminLayout() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: DURATION.base, ease: EASE }}
-            className="relative mx-auto w-full max-w-7xl"
+            className="relative mx-auto w-full max-w-7xl 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]"
           >
             <Outlet />
           </m.div>
         </main>
 
         <footer className="border-t border-border-subtle bg-surface-primary px-6 py-4 text-xs text-text-muted">
-          <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 sm:flex-row sm:items-center sm:justify-between 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]">
             <span>FazalDataConverter Admin · Metadata-only governance console</span>
             <span>PRD §8 · 1-year immutable audit retention</span>
           </div>

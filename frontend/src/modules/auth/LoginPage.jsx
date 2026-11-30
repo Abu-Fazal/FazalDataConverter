@@ -286,7 +286,7 @@ function ModeTabs({ mode, onChange }) {
         role="tab"
         id="tab-user"
         aria-selected={mode === 'user'}
-        aria-controls="panel-user"
+        aria-controls={mode === 'user' ? 'panel-user' : undefined}
         tabIndex={mode === 'user' ? 0 : -1}
         onClick={() => onChange('user')}
         className={tabClass(mode === 'user')}
@@ -299,7 +299,7 @@ function ModeTabs({ mode, onChange }) {
         role="tab"
         id="tab-admin"
         aria-selected={mode === 'admin'}
-        aria-controls="panel-admin"
+        aria-controls={mode === 'admin' ? 'panel-admin' : undefined}
         tabIndex={mode === 'admin' ? 0 : -1}
         onClick={() => onChange('admin')}
         className={tabClass(mode === 'admin')}

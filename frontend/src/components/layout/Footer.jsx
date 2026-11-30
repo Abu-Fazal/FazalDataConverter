@@ -53,7 +53,7 @@ const fadeItem = {
 export function Footer() {
   return (
     <footer className="mt-auto w-full bg-surface-primary pt-14 pb-8" aria-label="Site footer">
-      <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-7xl flex-col gap-12 px-4 sm:px-6 lg:px-8 2xl:max-w-[1400px] min-[1920px]:max-w-[1560px] min-[2560px]:max-w-[1720px]">
         <div className="grid grid-cols-12 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:gap-x-10">
           <m.div
             data-motion
@@ -119,7 +119,7 @@ export function Footer() {
                   <m.li key={link.label} variants={fadeItem}>
                     <Link
                       to={link.to}
-                      className="group flex items-center gap-1.5 transition-colors duration-200 hover:text-brand-primary"
+                      className="group -my-1 flex min-h-[24px] items-center gap-1.5 py-1 transition-colors duration-200 hover:text-brand-primary"
                     >
                       <span className="transition-transform duration-200 group-hover:translate-x-0.5">
                         {link.label}
