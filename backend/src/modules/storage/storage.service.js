@@ -1,5 +1,7 @@
 import fs from 'fs/promises';
 import { logger } from '../../core/logger/logger.service.js';
+import { r2Storage } from './cloudflare-r2.service.js';
+import { isObjectKey } from './r2-keys.js';
 
 const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB combined quota (TRD §9.7)
 
@@ -30,6 +32,11 @@ class FileVault {
 
   get(filePath) {
     return filePath ? this.files.get(filePath) || null : null;
+  }
+
+  /** Drops the in-memory record only; used after controlled deletion succeeds. */
+  forget(filePath) {
+    return filePath ? this.files.delete(filePath) : false;
   }
 
   has(filePath) {
@@ -89,7 +96,14 @@ class FileVault {
     const record = this.get(filePath);
     if (!record) return { removed: false, reason: 'NOT_TRACKED' };
 
-    if (!filePath.startsWith('memory:')) {
+    if (isObjectKey(filePath)) {
+      try {
+        await r2Storage.deleteFile(filePath);
+      } catch (error) {
+        logger.error('Vault R2 object deletion failed', { filePath, error: error.message });
+        return { removed: false, reason: 'PURGE_FAILED' };
+      }
+    } else if (!filePath.startsWith('memory:')) {
       try {
         await fs.unlink(filePath);
       } catch (error) {

@@ -257,19 +257,31 @@ export function UserHistory() {
           description: 'Stored files remain safely preserved in your vault.',
         });
       } else if (type === 'original') {
-        await historyApi.deleteOriginal(entry.id);
-        setEntries((previous) =>
-          previous.map((item) => (item.id === entry.id ? { ...item, originalAvailable: false } : item)),
-        );
-        toast.success('Original file deleted from storage', { description: entry.originalFileName });
+        const result = await historyApi.deleteOriginal(entry.id);
+        if (result?.deletionStatus === 'pending') {
+          toast.info('Original file deletion is pending', {
+            description: 'Storage is busy right now. We will retry automatically and only then mark it deleted.',
+          });
+        } else {
+          setEntries((previous) =>
+            previous.map((item) => (item.id === entry.id ? { ...item, originalAvailable: false } : item)),
+          );
+          toast.success('Original file deleted from storage', { description: entry.originalFileName });
+        }
       } else if (type === 'output') {
-        await historyApi.deleteOutput(entry.id);
-        setEntries((previous) =>
-          previous.map((item) => (item.id === entry.id ? { ...item, outputAvailable: false } : item)),
-        );
-        toast.success('Converted output deleted from storage', {
-          description: entry.outputFileName || entry.originalFileName,
-        });
+        const result = await historyApi.deleteOutput(entry.id);
+        if (result?.deletionStatus === 'pending') {
+          toast.info('Converted output deletion is pending', {
+            description: 'Storage is busy right now. We will retry automatically and only then mark it deleted.',
+          });
+        } else {
+          setEntries((previous) =>
+            previous.map((item) => (item.id === entry.id ? { ...item, outputAvailable: false } : item)),
+          );
+          toast.success('Converted output deleted from storage', {
+            description: entry.outputFileName || entry.originalFileName,
+          });
+        }
       } else if (type === 'cancel') {
         await historyApi.cancel(entry.id);
         toast.info('Conversion cancelled', { description: entry.originalFileName });

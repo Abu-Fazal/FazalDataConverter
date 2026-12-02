@@ -2,6 +2,10 @@ import mongoose from 'mongoose';
 import { logger } from '../../core/logger/logger.service.js';
 import { FileRecord } from './file.model.js';
 import { DEFAULT_QUOTA_BYTES } from './storage.service.js';
+import {
+  DELETE_RETRY_BATCH_SIZE,
+  nextDeleteRetryAt,
+} from './storage.constants.js';
 
 /**
  * File metadata persistence (P1.3). Rows describe stored originals/outputs and
@@ -48,6 +52,9 @@ export async function saveFileRecord({
           checksumSha256,
           status,
           deletedAt: null,
+          deleteAttempts: 0,
+          lastDeleteError: null,
+          nextDeleteRetryAt: null,
         },
       },
       { new: true, upsert: true, setDefaultsOnInsert: true }
@@ -63,12 +70,63 @@ export async function markFileDeleted(r2Key) {
   try {
     return await FileRecord.findOneAndUpdate(
       { r2Key },
-      { $set: { status: 'deleted', deletedAt: new Date() } },
+      {
+        $set: {
+          status: 'deleted',
+          deletedAt: new Date(),
+          lastDeleteError: null,
+          nextDeleteRetryAt: null,
+        },
+      },
       { new: true }
     );
   } catch (error) {
     logger.warn('File metadata delete flag failed', { error: error.message });
     return null;
+  }
+}
+
+/**
+ * Marks a file as awaiting R2 deletion (TRD §9.8). Metadata is kept and the
+ * row is scheduled for retry; it is never reported as deleted until R2 confirms.
+ */
+export async function markFileDeletePending(r2Key, errorMessage = null) {
+  if (!isFileDbReady() || !r2Key) return null;
+  try {
+    const current = await FileRecord.findOne({ r2Key }).select('deleteAttempts').lean();
+    const attempts = (current?.deleteAttempts || 0) + 1;
+    return await FileRecord.findOneAndUpdate(
+      { r2Key },
+      {
+        $set: {
+          status: 'delete_pending',
+          deleteAttempts: attempts,
+          lastDeleteError: errorMessage,
+          nextDeleteRetryAt: nextDeleteRetryAt(attempts),
+        },
+      },
+      { new: true }
+    );
+  } catch (error) {
+    logger.warn('File metadata pending-delete flag failed', { r2Key, error: error.message });
+    return null;
+  }
+}
+
+/** Pending deletions whose backoff has elapsed, oldest retry first. */
+export async function listPendingDeletions(now = new Date(), limit = DELETE_RETRY_BATCH_SIZE) {
+  if (!isFileDbReady()) return [];
+  try {
+    return await FileRecord.find({
+      status: 'delete_pending',
+      $or: [{ nextDeleteRetryAt: null }, { nextDeleteRetryAt: { $lte: now } }],
+    })
+      .sort({ nextDeleteRetryAt: 1 })
+      .limit(Math.max(1, Number(limit) || DELETE_RETRY_BATCH_SIZE))
+      .lean();
+  } catch (error) {
+    logger.warn('Pending deletion query failed', { error: error.message });
+    return [];
   }
 }
 

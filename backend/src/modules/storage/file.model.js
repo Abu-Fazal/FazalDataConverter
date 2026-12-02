@@ -44,6 +44,19 @@ const fileSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    deleteAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lastDeleteError: {
+      type: String,
+      default: null,
+    },
+    nextDeleteRetryAt: {
+      type: Date,
+      default: null,
+    },
     deletedAt: {
       type: Date,
       default: null,
@@ -57,5 +70,6 @@ const fileSchema = new mongoose.Schema(
 
 fileSchema.index({ userId: 1, createdAt: -1 });
 fileSchema.index({ createdAt: -1 });
+fileSchema.index({ status: 1, nextDeleteRetryAt: 1 });
 
 export const FileRecord = mongoose.models.FileRecord || mongoose.model('FileRecord', fileSchema);

@@ -7,7 +7,11 @@ import { identifyUser, requireJobOwnership } from '../../core/middleware/authent
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
 import { purgeTempFile } from '../storage/cleanup.service.js';
-import { markFileDeleted } from '../storage/file.repository.js';
+import { deleteStoredKeyControlled } from '../storage/deletion.service.js';
+import {
+  sendStoredObject,
+  storedKeyExists,
+} from '../storage/download.service.js';
 import {
   deleteInactiveRecorded,
   deleteRecordedByJobId,
@@ -41,30 +45,33 @@ function publicResult(result) {
 }
 
 function originalAvailable(job) {
-  if (job.originalDeletedAt || !job.tempFilePath) return false;
-  return fileVault.has(job.tempFilePath);
+  if (job.originalDeletedAt) return false;
+  if (job.r2OriginalKey) return true;
+  return Boolean(job.tempFilePath && fileVault.has(job.tempFilePath));
 }
 
 function outputAvailable(job) {
   if (job.outputDeletedAt || !job.result) return false;
+  if (job.r2ConvertedKey) return true;
   if (job.result.outputPath) return fileVault.has(job.result.outputPath);
   return job.result.payload != null;
 }
 
-function localObjectExists(key) {
-  if (!key || String(key).startsWith('memory:')) return false;
-  try {
-    return fs.existsSync(key);
-  } catch {
-    return false;
-  }
-}
-
 function recordedAvailability(doc) {
   return {
-    originalAvailable: !doc.originalDeletedAt && localObjectExists(doc.r2OriginalKey),
-    outputAvailable: !doc.outputDeletedAt && localObjectExists(doc.r2ConvertedKey),
+    originalAvailable: !doc.originalDeletedAt && storedKeyExists(doc.r2OriginalKey),
+    outputAvailable: !doc.outputDeletedAt && storedKeyExists(doc.r2ConvertedKey),
   };
+}
+
+/** 202 response that reports the true state: bytes still present, retry queued. */
+function pendingDeletionResponse(res, kind) {
+  return res.status(202).json({
+    success: true,
+    deletionStatus: 'pending',
+    ...(kind === 'original' ? { originalAvailable: true } : { outputAvailable: true }),
+    message: 'Storage deletion is pending and will be retried automatically. The file is still stored.',
+  });
 }
 
 /**
@@ -209,11 +216,7 @@ router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, re
       });
     }
 
-    return res.download(recorded.r2ConvertedKey, path.basename(outputName), (error) => {
-      if (error && !res.headersSent) {
-        res.status(500).json({ error: 'DOWNLOAD_FAILED', message: 'Could not stream the converted file.' });
-      }
-    });
+    return sendStoredObject(res, recorded.r2ConvertedKey, path.basename(outputName));
   }
 
   if (job.status !== 'completed' || !job.result || job.outputDeletedAt) {
@@ -225,6 +228,17 @@ router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, re
 
   const { payload, outputPath, filename, mimeType } = job.result;
   const safeName = path.basename(filename || 'converted-output');
+
+  if (job.r2ConvertedKey) {
+    const handled = await sendStoredObject(
+      res,
+      job.r2ConvertedKey,
+      safeName,
+      mimeType || null,
+    );
+    await jobManager.consumeOutput(job.id);
+    return handled;
+  }
 
   if (outputPath) {
     if (!fileVault.has(outputPath) && !fs.existsSync(outputPath)) {
@@ -271,14 +285,18 @@ router.get('/original/:jobId', identifyUser, requireJobOwnership, async (req, re
       });
     }
 
-    return await res.download(
+    return sendStoredObject(
+      res,
       recorded.r2OriginalKey,
       path.basename(recorded.originalFileName),
-      (error) => {
-        if (error && !res.headersSent) {
-          res.status(500).json({ error: 'DOWNLOAD_FAILED', message: 'Could not stream the original file.' });
-        }
-      }
+    );
+  }
+
+  if (job.r2OriginalKey) {
+    return sendStoredObject(
+      res,
+      job.r2OriginalKey,
+      path.basename(job.originalFileName),
     );
   }
 
@@ -343,32 +361,32 @@ router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership
 
   if (!job) {
     const recorded = req.recordedConversion;
-    if (!recorded.originalDeletedAt && localObjectExists(recorded.r2OriginalKey)) {
-      await purgeTempFile(recorded.r2OriginalKey);
+    if (!recorded.originalDeletedAt && storedKeyExists(recorded.r2OriginalKey)) {
+      const deletion = await deleteStoredKeyControlled(recorded.r2OriginalKey);
+      if (deletion.status === 'pending') return pendingDeletionResponse(res, 'original');
     }
     await markOriginalDeleted(recorded.jobId);
-    await markFileDeleted(recorded.r2OriginalKey);
-    return res.status(200).json({ success: true, originalAvailable: false });
+    return res.status(200).json({ success: true, deletionStatus: 'deleted', originalAvailable: false });
   }
 
-  if (job.tempFilePath) {
-    if (fileVault.has(job.tempFilePath)) {
-      const result = await fileVault.remove(job.tempFilePath);
-      if (!result.removed && result.reason === 'PURGE_FAILED') {
-        return res.status(500).json({
-          error: 'PURGE_FAILED',
-          message: 'The original file could not be deleted. Please retry.',
-        });
-      }
-    } else {
+  if (job.r2OriginalKey || job.tempFilePath) {
+    const canonicalKey = job.r2OriginalKey || job.tempFilePath;
+    const deletion = await deleteStoredKeyControlled(canonicalKey);
+    if (deletion.status === 'pending') return pendingDeletionResponse(res, 'original');
+
+    fileVault.forget(canonicalKey);
+
+    // Remote mode keeps a local temp copy for retries; drop it after the
+    // canonical object is gone so the same bytes are not left on disk.
+    if (job.r2OriginalKey && job.tempFilePath) {
       await purgeTempFile(job.tempFilePath);
     }
+
     jobManager.markSourceDeleted(job.tempFilePath);
     await markOriginalDeleted(job.id);
-    await markFileDeleted(job.tempFilePath);
   }
 
-  res.status(200).json({ success: true, originalAvailable: false });
+  res.status(200).json({ success: true, deletionStatus: 'deleted', originalAvailable: false });
 });
 
 /**
@@ -387,12 +405,12 @@ router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, 
         message: 'There is no stored converted output for this entry.',
       });
     }
-    if (!recorded.outputDeletedAt && localObjectExists(recorded.r2ConvertedKey)) {
-      await purgeTempFile(recorded.r2ConvertedKey);
+    if (!recorded.outputDeletedAt && storedKeyExists(recorded.r2ConvertedKey)) {
+      const deletion = await deleteStoredKeyControlled(recorded.r2ConvertedKey);
+      if (deletion.status === 'pending') return pendingDeletionResponse(res, 'output');
     }
     await markOutputDeleted(recorded.jobId);
-    await markFileDeleted(recorded.r2ConvertedKey);
-    return res.status(200).json({ success: true, outputAvailable: false });
+    return res.status(200).json({ success: true, deletionStatus: 'deleted', outputAvailable: false });
   }
 
   if (!outputAvailable(job)) {
@@ -402,22 +420,19 @@ router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, 
     });
   }
 
-  if (job.result?.outputPath) {
-    const result = await fileVault.remove(job.result.outputPath);
-    if (!result.removed && result.reason === 'PURGE_FAILED') {
-      return res.status(500).json({
-        error: 'PURGE_FAILED',
-        message: 'The converted output could not be deleted. Please retry.',
-      });
-    }
+  const canonicalKey = job.r2ConvertedKey || job.result?.outputPath || `memory:${job.id}`;
+
+  if (canonicalKey.startsWith('memory:')) {
+    fileVault.forget(canonicalKey);
   } else {
-    await fileVault.remove(`memory:${job.id}`);
+    const deletion = await deleteStoredKeyControlled(canonicalKey);
+    if (deletion.status === 'pending') return pendingDeletionResponse(res, 'output');
+    fileVault.forget(canonicalKey);
   }
 
   jobManager.markOutputDeleted(job.id);
   await markOutputDeleted(job.id);
-  if (job.result?.outputPath) await markFileDeleted(job.result.outputPath);
-  res.status(200).json({ success: true, outputAvailable: false });
+  res.status(200).json({ success: true, deletionStatus: 'deleted', outputAvailable: false });
 });
 
 /**

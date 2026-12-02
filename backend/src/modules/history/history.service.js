@@ -50,13 +50,14 @@ const ACTIVE_STATUSES = ['pending', 'processing'];
 
 function liveAvailability(job) {
   const originalAvailable =
-    !job.originalDeletedAt && Boolean(job.tempFilePath) && fileVault.has(job.tempFilePath);
+    !job.originalDeletedAt &&
+    Boolean(job.r2OriginalKey || (job.tempFilePath && fileVault.has(job.tempFilePath)));
 
   let outputAvailable = false;
   if (!job.outputDeletedAt && job.result) {
-    outputAvailable = job.result.outputPath
-      ? fileVault.has(job.result.outputPath)
-      : job.result.payload != null;
+    if (job.r2ConvertedKey) outputAvailable = true;
+    else if (job.result.outputPath) outputAvailable = fileVault.has(job.result.outputPath);
+    else outputAvailable = job.result.payload != null;
   }
 
   return { originalAvailable, outputAvailable };

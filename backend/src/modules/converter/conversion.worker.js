@@ -11,6 +11,7 @@ import { saveFileRecord } from '../storage/file.repository.js';
 import { persistJob } from '../history/history.service.js';
 import { userUsage } from '../history/capacity.service.js';
 import { isDbReady } from '../history/conversion.repository.js';
+import { remoteStorageEnabled, persistOutputObject } from '../storage/output-storage.service.js';
 import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
@@ -360,34 +361,59 @@ export async function runConversionJob(jobId) {
       outputPath: output.outputPath,
     });
 
+    const persistableOwner = job.userId != null && job.saved !== false;
+    let quotaAllows = false;
+    if (persistableOwner) {
+      const usage = await userUsage(job.userId);
+      quotaAllows = usage.usedBytes + (output.summary.sizeBytes || 0) <= usage.quotaBytes;
+    }
+
     const recorded = await persistJob(jobManager.getJob(jobId));
 
     // Permanent outputs only exist for saved records that still fit the quota.
     // When the DB is down (dev/tests) the vault itself is the permanent store.
-    const persistable = job.userId != null && job.saved !== false && (Boolean(recorded) || !isDbReady());
-    if (persistable) {
-      const usage = await userUsage(job.userId);
-      const outputBytes = output.summary.sizeBytes || 0;
-      if (usage.usedBytes + outputBytes <= usage.quotaBytes) {
-        fileVault.register({
-          filePath: output.outputPath || `memory:${jobId}`,
-          ownerId: job.userId,
-          kind: 'output',
-          sizeBytes: outputBytes,
-          fileName: output.summary.filename || '',
-          jobId,
-        });
+    const persistable =
+      persistableOwner && quotaAllows && (Boolean(recorded) || !isDbReady());
 
-        if (output.outputPath) {
-          await saveFileRecord({
-            userId: job.userId,
-            conversionId: recorded?._id ?? null,
-            role: 'output',
-            r2Key: output.outputPath,
-            sizeBytes: outputBytes,
-            mimeType: output.summary.mimeType,
-          });
-        }
+    let storedKey = output.outputPath || null;
+    if (persistable && remoteStorageEnabled()) {
+      const stored = await persistOutputObject({
+        ownerId: job.userId,
+        jobId,
+        filePath: output.outputPath,
+        payload: output.payload,
+        fileName: output.summary.filename,
+        mimeType: output.summary.mimeType,
+      });
+      if (stored) {
+        storedKey = stored.r2Key;
+        jobManager.setOutputObjectKey(jobId, stored.r2Key);
+        // R2 is now canonical for this output; release the local temp copy.
+        if (output.outputPath) await purgeTempFile(output.outputPath);
+        await persistJob(jobManager.getJob(jobId));
+      }
+    }
+
+    if (persistable) {
+      const outputBytes = output.summary.sizeBytes || 0;
+      fileVault.register({
+        filePath: storedKey || `memory:${jobId}`,
+        ownerId: job.userId,
+        kind: 'output',
+        sizeBytes: outputBytes,
+        fileName: output.summary.filename || '',
+        jobId,
+      });
+
+      if (storedKey) {
+        await saveFileRecord({
+          userId: job.userId,
+          conversionId: recorded?._id ?? null,
+          role: 'output',
+          r2Key: storedKey,
+          sizeBytes: outputBytes,
+          mimeType: output.summary.mimeType,
+        });
       }
     }
 

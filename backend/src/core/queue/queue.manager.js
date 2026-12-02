@@ -21,6 +21,9 @@ class JobManager {
       targetFormat: details.targetFormat || 'unknown',
       fileSizeBytes: details.fileSizeBytes || 0,
       tempFilePath: details.tempFilePath || null,
+      // Canonical R2 object keys once the bytes leave the local temp dir (P2.2).
+      r2OriginalKey: details.r2OriginalKey || null,
+      r2ConvertedKey: details.r2ConvertedKey || null,
       userId: details.userId ?? null,
       request: details.request || null,
       // false when the save was refused by the history/quota limits (TRD §9.7);
@@ -52,6 +55,22 @@ class JobManager {
     job.progress = Math.min(100, Math.max(0, progress));
     if (stage) job.stage = stage;
     job.updatedAt = new Date().toISOString();
+  }
+
+  setOriginalObjectKey(jobId, key) {
+    const job = this.jobs.get(jobId);
+    if (!job) return null;
+    job.r2OriginalKey = key || null;
+    job.updatedAt = new Date().toISOString();
+    return job;
+  }
+
+  setOutputObjectKey(jobId, key) {
+    const job = this.jobs.get(jobId);
+    if (!job) return null;
+    job.r2ConvertedKey = key || null;
+    job.updatedAt = new Date().toISOString();
+    return job;
   }
 
   completeJob(jobId, result) {

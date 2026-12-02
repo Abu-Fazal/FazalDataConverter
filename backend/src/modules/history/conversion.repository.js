@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import mongoose from 'mongoose';
 import { logger } from '../../core/logger/logger.service.js';
 import { ConversionJob } from '../converter/conversion.model.js';
+import { isObjectKey } from '../storage/r2-keys.js';
 import { MAX_SAVED_RECORDS } from './history.constants.js';
 
 /**
@@ -29,6 +30,8 @@ export function canPersistOwner(userId) {
 
 function storedObjectExists(key) {
   if (!key || String(key).startsWith('memory:')) return false;
+  // R2 objects live remotely; the deletedAt flags are the source of truth.
+  if (isObjectKey(key)) return true;
   try {
     return fs.existsSync(key);
   } catch {
@@ -73,8 +76,8 @@ export function jobToHistoryEntry(job) {
     cellCount: summary.cellCount ?? null,
     outputFileName: summary.filename || null,
     outputSizeBytes: summary.sizeBytes || 0,
-    originalAvailable: !job.originalDeletedAt && Boolean(job.tempFilePath),
-    outputAvailable: !job.outputDeletedAt && Boolean(job.result),
+    originalAvailable: !job.originalDeletedAt && Boolean(job.r2OriginalKey || job.tempFilePath),
+    outputAvailable: !job.outputDeletedAt && Boolean(job.r2ConvertedKey || job.result),
     verification: verification
       ? { verified: Boolean(verification.verified), coveragePct: verification.coveragePct ?? 0 }
       : null,
@@ -147,8 +150,8 @@ export function jobToRecord(job) {
     conversionMode: job.request?.mode === 'workbook' ? 'workbook' : 'normal',
     fileSizeBytes: job.fileSizeBytes || 0,
     status: job.status,
-    r2OriginalKey: job.tempFilePath || null,
-    r2ConvertedKey: job.result?.outputPath || null,
+    r2OriginalKey: job.r2OriginalKey || job.tempFilePath || null,
+    r2ConvertedKey: job.r2ConvertedKey || job.result?.outputPath || null,
     processingDurationMs: summary.durationMs || 0,
     summary: job.result
       ? {

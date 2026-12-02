@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { loadApp, pollJob, upload, loginMockUser, loginMockAdmin } from '../../helpers/api.js';
 import { xlsxBuffer } from '../../helpers/fixtures.js';
+import { jobManager } from '../../../backend/src/core/queue/queue.manager.js';
+import { r2Storage } from '../../../backend/src/modules/storage/cloudflare-r2.service.js';
 
 let app;
 
@@ -82,6 +84,31 @@ describe('conversion history', () => {
     const download = await agent.get(`/api/jobs/download/${jobId}`);
     expect(download.status).toBe(409);
     expect(download.body.error).toBe('OUTPUT_NOT_READY');
+  });
+
+  it('reports a pending deletion without dropping the stored output when storage fails', async () => {
+    const agent = request.agent(app);
+    await loginMockUser(agent);
+    const jobId = await newCompletedJob(agent);
+
+    const job = jobManager.getJob(jobId);
+    job.r2ConvertedKey = `outputs/pending-test/${jobId}/output.json`;
+
+    const originalDelete = r2Storage.deleteFile;
+    r2Storage.deleteFile = async () => {
+      throw new Error('r2 temporarily unavailable');
+    };
+
+    try {
+      const removed = await agent.delete(`/api/jobs/${jobId}/output`);
+      expect(removed.status).toBe(202);
+      expect(removed.body).toMatchObject({ success: true, deletionStatus: 'pending', outputAvailable: true });
+
+      const status = await agent.get(`/api/jobs/status/${jobId}`);
+      expect(status.body.job.outputAvailable).toBe(true);
+    } finally {
+      r2Storage.deleteFile = originalDelete;
+    }
   });
 
   it('deletes one history entry and clears the rest', async () => {

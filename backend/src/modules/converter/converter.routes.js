@@ -17,6 +17,8 @@ import { runConversionJob } from './conversion.worker.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
 import { saveFileRecord } from '../storage/file.repository.js';
+import { persistSourceObject } from '../storage/output-storage.service.js';
+import { ensureLocalCopy } from '../storage/download.service.js';
 import { persistJob } from '../history/history.service.js';
 import {
   canTrackCapacity,
@@ -57,6 +59,47 @@ function targetFormatFor(direction) {
   if (direction === 'json-excel') return 'xlsx';
   if (direction === 'excel-bson') return 'bson';
   return 'json';
+}
+
+function sourceMimeType(fileName) {
+  const ext = path.extname(String(fileName || '')).toLowerCase();
+  return {
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    '.xls': 'application/vnd.ms-excel',
+    '.json': 'application/json',
+    '.js': 'text/javascript',
+    '.bson': 'application/bson',
+  }[ext] || 'application/octet-stream';
+}
+
+/**
+ * Uploads a saved job's source to R2 and registers its canonical storage key.
+ * Guests (no account) never get a permanent original, so they keep the local path.
+ */
+async function registerOriginalSource({ jobId, userId, filePath, fileName, sizeBytes }) {
+  if (userId == null) return filePath;
+
+  const object = await persistSourceObject({
+    ownerId: userId,
+    jobId,
+    filePath,
+    fileName,
+    mimeType: sourceMimeType(fileName),
+  });
+  const originalKey = object?.r2Key || filePath;
+
+  jobManager.setOriginalObjectKey(jobId, object?.r2Key || null);
+  fileVault.register({
+    filePath: originalKey,
+    ownerId: userId,
+    kind: 'original',
+    sizeBytes,
+    fileName,
+    jobId,
+  });
+
+  return originalKey;
 }
 
 function directionMatchesExtension(direction, extension) {
@@ -277,13 +320,12 @@ router.post('/jobs', async (req, res) => {
   });
 
   if (saved) {
-    fileVault.register({
-      filePath: sourcePath,
-      ownerId: req.userId,
-      kind: 'original',
-      sizeBytes: sourceSize,
-      fileName: request.originalName,
+    const originalKey = await registerOriginalSource({
       jobId,
+      userId: req.userId,
+      filePath: sourcePath,
+      fileName: request.originalName,
+      sizeBytes: sourceSize,
     });
 
     const recorded = await persistJob(jobManager.getJob(jobId));
@@ -291,8 +333,9 @@ router.post('/jobs', async (req, res) => {
       userId: req.userId,
       conversionId: recorded?._id,
       role: 'original',
-      r2Key: sourcePath,
+      r2Key: originalKey,
       sizeBytes: sourceSize,
+      mimeType: sourceMimeType(request.originalName),
     });
   }
 
@@ -331,7 +374,22 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
       message: 'Only failed or completed jobs can be retried.',
     });
   }
-  if (!original.tempFilePath || !(await fileIsReadable(original.tempFilePath))) {
+
+  // Prefer the local temp copy; fall back to the stored R2 original when the
+  // temp file was already swept (P2.4 cleanup).
+  let sourcePath = original.tempFilePath;
+  if (!sourcePath || !(await fileIsReadable(sourcePath))) {
+    if (original.r2OriginalKey) {
+      const restoredPath = path.join(
+        path.resolve(config.tempStoragePath),
+        path.basename(original.tempFilePath || `${original.id}.source`),
+      );
+      if (await ensureLocalCopy(original.r2OriginalKey, restoredPath)) {
+        sourcePath = restoredPath;
+      }
+    }
+  }
+  if (!sourcePath || !(await fileIsReadable(sourcePath))) {
     return res.status(410).json({
       error: 'SOURCE_EXPIRED',
       message: 'The temporary source file has expired. Upload the file again to retry.',
@@ -359,7 +417,7 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
     sourceFormat: original.sourceFormat,
     targetFormat: original.targetFormat,
     fileSizeBytes: original.fileSizeBytes,
-    tempFilePath: original.tempFilePath,
+    tempFilePath: sourcePath,
     userId: original.userId ?? null,
     saved,
     request: {
@@ -370,7 +428,23 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
   });
 
   if (saved) {
-    await persistJob(jobManager.getJob(jobId));
+    const originalKey = await registerOriginalSource({
+      jobId,
+      userId: original.userId,
+      filePath: sourcePath,
+      fileName: original.originalFileName,
+      sizeBytes: original.fileSizeBytes || 0,
+    });
+
+    const recorded = await persistJob(jobManager.getJob(jobId));
+    await saveFileRecord({
+      userId: original.userId,
+      conversionId: recorded?._id,
+      role: 'original',
+      r2Key: originalKey,
+      sizeBytes: original.fileSizeBytes || 0,
+      mimeType: sourceMimeType(original.originalFileName),
+    });
   }
   queueConversion(jobId);
   return res.status(202).json({
