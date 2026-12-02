@@ -1,13 +1,16 @@
 import mongoose from 'mongoose';
 import { logger } from '../logger/logger.service.js';
+import { config } from '../config/backend.config.js';
 
 let isConnected = false;
 
 export async function connectDatabase() {
-  const mongoUri = process.env.MONGODB_URI;
+  const mongoUri = config.mongoUri;
 
   if (!mongoUri) {
-    logger.warn('MONGODB_URI is not defined in environment variables. Database features will remain dormant.');
+    logger.warn('MONGODB_URI is not defined in environment variables. Database features will remain dormant.', {
+      readyState: mongoose.connection.readyState,
+    });
     return null;
   }
 
@@ -20,13 +23,16 @@ export async function connectDatabase() {
     socketTimeoutMS: 45000,
     maxPoolSize: 10,
     minPoolSize: 2,
-    autoIndex: process.env.NODE_ENV !== 'production',
+    autoIndex: !config.isProduction,
   };
 
   try {
     const conn = await mongoose.connect(mongoUri, options);
     isConnected = true;
-    logger.info('MongoDB Atlas connected successfully', { host: conn.connection.host });
+    logger.info('MongoDB Atlas connected successfully', {
+      host: conn.connection.host,
+      readyState: mongoose.connection.readyState,
+    });
 
     mongoose.connection.on('error', (err) => {
       logger.error('MongoDB connection error', { error: err.message });
@@ -52,4 +58,8 @@ export async function disconnectDatabase() {
     isConnected = false;
     logger.info('MongoDB Atlas disconnected gracefully.');
   }
+}
+
+export function getDatabaseReadyState() {
+  return mongoose.connection.readyState;
 }

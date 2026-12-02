@@ -2,6 +2,13 @@ import mongoose from 'mongoose';
 
 const conversionJobSchema = new mongoose.Schema(
   {
+    jobId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      trim: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -22,6 +29,12 @@ const conversionJobSchema = new mongoose.Schema(
       type: String,
       enum: ['json', 'xlsx', 'bson'],
       required: true,
+    },
+    direction: {
+      type: String,
+      enum: ['excel-json', 'json-excel', 'excel-bson', 'js-extract'],
+      default: null,
+      index: true,
     },
     conversionMode: {
       type: String,
@@ -57,10 +70,38 @@ const conversionJobSchema = new mongoose.Schema(
       warnings: [{ type: String }],
       errors: [{ type: String }],
     },
+    // Result metadata kept denormalised so history survives a process restart
+    // without replaying the in-memory job manager.
+    summary: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
+    errorMessage: {
+      type: String,
+      default: null,
+    },
+    retryOf: {
+      type: String,
+      default: null,
+    },
+    originalDeletedAt: {
+      type: Date,
+      default: null,
+    },
+    outputDeletedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
+    collection: 'conversions',
   }
 );
 
-export const ConversionJob = mongoose.model('ConversionJob', conversionJobSchema);
+conversionJobSchema.index({ userId: 1, createdAt: -1 });
+conversionJobSchema.index({ userId: 1, status: 1, createdAt: -1 });
+conversionJobSchema.index({ createdAt: -1 });
+
+export const ConversionJob =
+  mongoose.models.ConversionJob || mongoose.model('ConversionJob', conversionJobSchema);

@@ -37,7 +37,7 @@ const state = {
   bootedAt: new Date().toISOString(),
 };
 
-function publicIdFor(internalId) {
+export function publicIdFor(internalId) {
   return `usr_${crypto.createHash('sha256').update(String(internalId)).digest('hex').slice(0, 8)}`;
 }
 

@@ -23,6 +23,9 @@ class JobManager {
       tempFilePath: details.tempFilePath || null,
       userId: details.userId ?? null,
       request: details.request || null,
+      // false when the save was refused by the history/quota limits (TRD §9.7);
+      // the job still runs, it just never becomes a permanent record.
+      saved: details.saved !== false,
       result: null,
       error: null,
       createdAt: new Date().toISOString(),

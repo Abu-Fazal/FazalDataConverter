@@ -467,7 +467,8 @@ export function AccountPage() {
                     <span className="ml-1 text-body-md font-normal text-text-muted">/ {formatBytes(quota)}</span>
                   </p>
                   <p className="mt-1 text-body-sm text-text-secondary">
-                    {percentLabel}% quota used • {storage.objectCount} total objects persisted
+                    {percentLabel}% quota used • {storage.historyCount ?? 0}/{storage.historyLimit ?? 10}{' '}
+                    history records • {storage.objectCount} total objects persisted
                   </p>
                 </div>
               </div>

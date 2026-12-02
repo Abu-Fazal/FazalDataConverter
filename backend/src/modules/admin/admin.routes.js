@@ -105,16 +105,16 @@ function invalid(res, details) {
  * GET /api/admin/dashboard
  * Aggregated overview metrics, direction split, and recent activity (PRD §8.1).
  */
-router.get('/dashboard', (req, res) => {
-  res.status(200).json({ success: true, data: getDashboard() });
+router.get('/dashboard', async (req, res) => {
+  res.status(200).json({ success: true, data: await getDashboard() });
 });
 
 /**
  * GET /api/admin/metrics
  * Backward-compatible flat metrics summary used by earlier shells.
  */
-router.get('/metrics', (req, res) => {
-  const dashboard = getDashboard();
+router.get('/metrics', async (req, res) => {
+  const dashboard = await getDashboard();
   res.status(200).json({
     success: true,
     data: {
@@ -130,11 +130,11 @@ router.get('/metrics', (req, res) => {
  * GET /api/admin/users
  * Registered user directory with search, status/activity/joined filters (PRD §8.2).
  */
-router.get('/users', (req, res) => {
+router.get('/users', async (req, res) => {
   const parsed = userFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const users = listUsers(parsed.data);
+  const users = await listUsers(parsed.data);
   res.status(200).json({
     success: true,
     data: users,
@@ -147,11 +147,11 @@ router.get('/users', (req, res) => {
  * GET /api/admin/users/export
  * CSV report of the filtered user directory (metadata only, PRD §8.4).
  */
-router.get('/users/export', (req, res) => {
+router.get('/users/export', async (req, res) => {
   const parsed = userFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const users = listUsers(parsed.data);
+  const users = await listUsers(parsed.data);
   const { headers, data } = buildUsersCsv(users);
   recordExport('USER_EXPORTED', { count: users.length, filters: parsed.data }, auditContext(req));
   sendCsv(res, `fazal-users-${dateStamp()}.csv`, headers, data);
@@ -161,8 +161,8 @@ router.get('/users/export', (req, res) => {
  * GET /api/admin/users/:userId
  * Metadata detail for one user — never file contents (PRD §8.2).
  */
-router.get('/users/:userId', (req, res) => {
-  const detail = getUserDetail(req.params.userId);
+router.get('/users/:userId', async (req, res) => {
+  const detail = await getUserDetail(req.params.userId);
   if (!detail) {
     return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No user matches this identifier.' });
   }
@@ -173,13 +173,13 @@ router.get('/users/:userId', (req, res) => {
  * POST /api/admin/users/:userId/suspend
  * Suspends a registered user; their session is rejected on the next request.
  */
-router.post('/users/:userId/suspend', (req, res) => {
+router.post('/users/:userId/suspend', async (req, res) => {
   const parsed = z
     .object({ reason: z.string().trim().max(280).optional() })
     .safeParse(req.body ?? {});
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const result = suspendUser(req.params.userId, {
+  const result = await suspendUser(req.params.userId, {
     reason: parsed.data.reason,
     ...auditContext(req),
   });
@@ -188,6 +188,9 @@ router.post('/users/:userId/suspend', (req, res) => {
   }
   if (result.error === 'USER_DELETED') {
     return res.status(409).json({ error: 'USER_DELETED', message: 'Deleted accounts cannot be suspended.' });
+  }
+  if (result.error === 'UPDATE_FAILED') {
+    return res.status(500).json({ error: 'UPDATE_FAILED', message: 'Account suspension could not be completed. Please retry.' });
   }
 
   res.status(200).json({
@@ -201,13 +204,16 @@ router.post('/users/:userId/suspend', (req, res) => {
 /**
  * POST /api/admin/users/:userId/reactivate
  */
-router.post('/users/:userId/reactivate', (req, res) => {
-  const result = reactivateUser(req.params.userId, auditContext(req));
+router.post('/users/:userId/reactivate', async (req, res) => {
+  const result = await reactivateUser(req.params.userId, auditContext(req));
   if (result.error === 'USER_NOT_FOUND') {
     return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No user matches this identifier.' });
   }
   if (result.error === 'USER_DELETED') {
     return res.status(409).json({ error: 'USER_DELETED', message: 'Deleted accounts cannot be reactivated.' });
+  }
+  if (result.error === 'UPDATE_FAILED') {
+    return res.status(500).json({ error: 'UPDATE_FAILED', message: 'Account reactivation could not be completed. Please retry.' });
   }
 
   res.status(200).json({
@@ -255,15 +261,15 @@ router.delete('/users/:userId', async (req, res) => {
  * GET /api/admin/conversions
  * All conversion jobs with owner metadata, filters, and status (PRD §8.3).
  */
-router.get('/conversions', (req, res) => {
+router.get('/conversions', async (req, res) => {
   const parsed = conversionFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const jobs = listConversions(parsed.data);
+  const jobs = await listConversions(parsed.data);
   res.status(200).json({
     success: true,
     data: jobs,
-    stats: getConversionStats(),
+    stats: await getConversionStats(),
     total: jobs.length,
     filters: parsed.data,
   });
@@ -272,11 +278,11 @@ router.get('/conversions', (req, res) => {
 /**
  * GET /api/admin/conversions/export
  */
-router.get('/conversions/export', (req, res) => {
+router.get('/conversions/export', async (req, res) => {
   const parsed = conversionFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const jobs = listConversions(parsed.data);
+  const jobs = await listConversions(parsed.data);
   const { headers, data } = buildConversionsCsv(jobs);
   recordExport('JOBS_EXPORTED', { count: jobs.length, filters: parsed.data }, auditContext(req));
   sendCsv(res, `fazal-conversions-${dateStamp()}.csv`, headers, data);
@@ -286,8 +292,8 @@ router.get('/conversions/export', (req, res) => {
  * GET /api/admin/conversions/:jobId
  * Full metadata + validation diagnostics for one job.
  */
-router.get('/conversions/:jobId', (req, res) => {
-  const detail = getConversionDetail(req.params.jobId);
+router.get('/conversions/:jobId', async (req, res) => {
+  const detail = await getConversionDetail(req.params.jobId);
   if (!detail) {
     return res.status(404).json({ error: 'JOB_NOT_FOUND', message: 'No conversion job matches this identifier.' });
   }
@@ -298,11 +304,11 @@ router.get('/conversions/:jobId', (req, res) => {
  * GET /api/admin/failures
  * Failure log with category breakdown and diagnostics (PRD §8.3).
  */
-router.get('/failures', (req, res) => {
+router.get('/failures', async (req, res) => {
   const parsed = failureFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const report = getFailureReport(parsed.data);
+  const report = await getFailureReport(parsed.data);
   res.status(200).json({
     success: true,
     data: report.jobs,
@@ -350,19 +356,19 @@ router.get('/logs/security/export', (req, res) => {
  * GET /api/admin/config
  * Current engine configuration with defaults for reset (PRD §3.4).
  */
-router.get('/config', (req, res) => {
-  res.status(200).json({ success: true, data: getConfig() });
+router.get('/config', async (req, res) => {
+  res.status(200).json({ success: true, data: await getConfig() });
 });
 
 /**
  * PUT /api/admin/config
  * Validates and applies the full configuration; maintenance is audited.
  */
-router.put('/config', (req, res) => {
+router.put('/config', async (req, res) => {
   const parsed = configSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const result = saveConfig(parsed.data, auditContext(req));
+  const result = await saveConfig(parsed.data, auditContext(req));
   res.status(200).json({
     success: true,
     data: result,
@@ -374,7 +380,7 @@ router.put('/config', (req, res) => {
  * POST /api/admin/config/maintenance
  * Toggles maintenance mode with an explicit consent flag (PRD §3.7).
  */
-router.post('/config/maintenance', (req, res) => {
+router.post('/config/maintenance', async (req, res) => {
   const parsed = z
     .object({
       enabled: z.boolean(),
@@ -384,7 +390,7 @@ router.post('/config/maintenance', (req, res) => {
     .safeParse(req.body ?? {});
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const result = setMaintenanceMode(parsed.data, auditContext(req));
+  const result = await setMaintenanceMode(parsed.data, auditContext(req));
   res.status(200).json({
     success: true,
     data: result,
@@ -396,11 +402,11 @@ router.post('/config/maintenance', (req, res) => {
  * POST /api/admin/config/reset
  * Restores factory defaults; audited as a configuration change.
  */
-router.post('/config/reset', (req, res) => {
+router.post('/config/reset', async (req, res) => {
   const parsed = z.object({ consent: z.literal(true) }).safeParse(req.body ?? {});
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const result = resetConfig(auditContext(req));
+  const result = await resetConfig(auditContext(req));
   res.status(200).json({
     success: true,
     data: result,
@@ -411,8 +417,8 @@ router.post('/config/reset', (req, res) => {
 /**
  * GET /api/admin/system
  */
-router.get('/system', (req, res) => {
-  res.status(200).json({ success: true, data: getSystemStatus() });
+router.get('/system', async (req, res) => {
+  res.status(200).json({ success: true, data: await getSystemStatus() });
 });
 
 export default router;

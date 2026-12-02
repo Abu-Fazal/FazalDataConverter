@@ -16,6 +16,13 @@ import { inspectWorkbook } from './workbookInspector.js';
 import { runConversionJob } from './conversion.worker.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
+import { saveFileRecord } from '../storage/file.repository.js';
+import { persistJob } from '../history/history.service.js';
+import {
+  canTrackCapacity,
+  evaluateSaveCapacity,
+  capacityPayload,
+} from '../history/capacity.service.js';
 import { adminStore } from '../admin/adminStore.js';
 import { verifyConversionOutput } from '../output-verification/output-verification.service.js';
 import { config } from '../../core/config/backend.config.js';
@@ -75,6 +82,7 @@ function queueConversion(jobId) {
     runConversionJob(jobId).catch((error) => {
       logger.error('Failed to start conversion job', { jobId, error: error.message });
       jobManager.failJob(jobId, 'The conversion worker could not start.');
+      persistJob(jobManager.getJob(jobId)).catch(() => {});
     });
   });
 }
@@ -243,6 +251,13 @@ router.post('/jobs', async (req, res) => {
 
   const jobId = crypto.randomUUID();
   const sourceSize = (await fs.stat(sourcePath)).size;
+
+  // Capacity is checked once, before anything becomes permanent (TRD §9.7).
+  const capacity = canTrackCapacity(req.userId)
+    ? await evaluateSaveCapacity(req.userId, sourceSize)
+    : null;
+  const saved = !capacity || capacity.saved;
+
   jobManager.createJob(jobId, {
     originalFileName: request.originalName,
     sourceFormat: extension.replace('.', ''),
@@ -250,6 +265,7 @@ router.post('/jobs', async (req, res) => {
     fileSizeBytes: sourceSize,
     tempFilePath: sourcePath,
     userId: req.userId ?? null,
+    saved,
     request: {
       direction: request.direction,
       mode: request.direction === 'excel-json' ? request.mode : 'normal',
@@ -260,14 +276,25 @@ router.post('/jobs', async (req, res) => {
     },
   });
 
-  fileVault.register({
-    filePath: sourcePath,
-    ownerId: req.userId,
-    kind: 'original',
-    sizeBytes: sourceSize,
-    fileName: request.originalName,
-    jobId,
-  });
+  if (saved) {
+    fileVault.register({
+      filePath: sourcePath,
+      ownerId: req.userId,
+      kind: 'original',
+      sizeBytes: sourceSize,
+      fileName: request.originalName,
+      jobId,
+    });
+
+    const recorded = await persistJob(jobManager.getJob(jobId));
+    await saveFileRecord({
+      userId: req.userId,
+      conversionId: recorded?._id,
+      role: 'original',
+      r2Key: sourcePath,
+      sizeBytes: sourceSize,
+    });
+  }
 
   queueConversion(jobId);
 
@@ -276,6 +303,7 @@ router.post('/jobs', async (req, res) => {
     accepted: true,
     jobId,
     statusUrl: `/api/jobs/status/${jobId}`,
+    ...(capacity ? { capacity: capacityPayload(capacity) } : {}),
   });
 });
 
@@ -321,6 +349,11 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
   const overrides = [...merged.values()];
 
   const jobId = crypto.randomUUID();
+  const capacity = canTrackCapacity(original.userId)
+    ? await evaluateSaveCapacity(original.userId, original.fileSizeBytes || 0)
+    : null;
+  const saved = !capacity || capacity.saved;
+
   jobManager.createJob(jobId, {
     originalFileName: original.originalFileName,
     sourceFormat: original.sourceFormat,
@@ -328,6 +361,7 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
     fileSizeBytes: original.fileSizeBytes,
     tempFilePath: original.tempFilePath,
     userId: original.userId ?? null,
+    saved,
     request: {
       ...original.request,
       overrides,
@@ -335,8 +369,16 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
     },
   });
 
+  if (saved) {
+    await persistJob(jobManager.getJob(jobId));
+  }
   queueConversion(jobId);
-  return res.status(202).json({ success: true, jobId, retryOf: original.id });
+  return res.status(202).json({
+    success: true,
+    jobId,
+    retryOf: original.id,
+    ...(capacity ? { capacity: capacityPayload(capacity) } : {}),
+  });
 });
 
 /**

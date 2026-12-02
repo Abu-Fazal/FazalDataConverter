@@ -39,3 +39,8 @@ jobs:
 
       - name: Run all tests (backend API, server, frontend QA, deployment)
         run: npm test
+
+      # Fails only on NEW high/critical advisories. Known ones are tracked with a
+      # remediation plan in scripts/testing/audit-baseline.json.
+      - name: Dependency audit (fail on new high/critical)
+        run: node scripts/testing/audit-gate.js

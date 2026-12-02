@@ -7,6 +7,10 @@ import { purgeTempFile } from '../storage/cleanup.service.js';
 import { verifyConversionOutput } from '../output-verification/output-verification.service.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
+import { saveFileRecord } from '../storage/file.repository.js';
+import { persistJob } from '../history/history.service.js';
+import { userUsage } from '../history/capacity.service.js';
+import { isDbReady } from '../history/conversion.repository.js';
 import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
@@ -244,6 +248,7 @@ export async function runConversionJob(jobId) {
           durationMs: Date.now() - startedAt,
         },
       );
+      await persistJob(jobManager.getJob(jobId));
       return;
     }
 
@@ -345,6 +350,7 @@ export async function runConversionJob(jobId) {
           },
         ],
       });
+      await persistJob(jobManager.getJob(jobId));
       return;
     }
 
@@ -354,15 +360,35 @@ export async function runConversionJob(jobId) {
       outputPath: output.outputPath,
     });
 
-    if (job.userId != null) {
-      fileVault.register({
-        filePath: output.outputPath || `memory:${jobId}`,
-        ownerId: job.userId,
-        kind: 'output',
-        sizeBytes: output.summary.sizeBytes || 0,
-        fileName: output.summary.filename || '',
-        jobId,
-      });
+    const recorded = await persistJob(jobManager.getJob(jobId));
+
+    // Permanent outputs only exist for saved records that still fit the quota.
+    // When the DB is down (dev/tests) the vault itself is the permanent store.
+    const persistable = job.userId != null && job.saved !== false && (Boolean(recorded) || !isDbReady());
+    if (persistable) {
+      const usage = await userUsage(job.userId);
+      const outputBytes = output.summary.sizeBytes || 0;
+      if (usage.usedBytes + outputBytes <= usage.quotaBytes) {
+        fileVault.register({
+          filePath: output.outputPath || `memory:${jobId}`,
+          ownerId: job.userId,
+          kind: 'output',
+          sizeBytes: outputBytes,
+          fileName: output.summary.filename || '',
+          jobId,
+        });
+
+        if (output.outputPath) {
+          await saveFileRecord({
+            userId: job.userId,
+            conversionId: recorded?._id ?? null,
+            role: 'output',
+            r2Key: output.outputPath,
+            sizeBytes: outputBytes,
+            mimeType: output.summary.mimeType,
+          });
+        }
+      }
     }
 
     // Registered-user sources stay in the vault until the user deletes them
@@ -389,5 +415,6 @@ export async function runConversionJob(jobId) {
       integrityScore: 0,
       durationMs: Date.now() - startedAt,
     });
+    await persistJob(jobManager.getJob(jobId));
   }
 }

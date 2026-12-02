@@ -440,6 +440,10 @@ export function ConverterPage() {
         consentVersion: CONSENT_VERSION,
       });
 
+      if (response.capacity?.saved === false && response.capacity.message) {
+        toast.info(response.capacity.message, { duration: 9000 });
+      }
+
       navigate(`/converter/progress/${response.jobId}`);
     } catch (error) {
       setErrorMessage(error.message || 'The conversion could not be started.');

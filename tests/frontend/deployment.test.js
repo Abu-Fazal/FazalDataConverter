@@ -134,7 +134,10 @@ describe('Production runtime posture', () => {
   it('stores files in /tmp on Vercel instead of the read-only project tree', () => {
     const source = read('backend/src/core/config/backend.config.js');
     expect(source).toContain("'/tmp/fazal-storage'");
-    expect(source).toContain('process.env.VERCEL');
+    expect(source).toContain('env.VERCEL');
+
+    const contract = read('backend/src/core/config/environment.validation.js');
+    expect(contract).toContain('VERCEL');
   });
 
   it('never allows simulated Google or admin sign-in in production', () => {

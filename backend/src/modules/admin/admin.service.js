@@ -1,9 +1,19 @@
-import mongoose from 'mongoose';
 import { adminStore, DEFAULT_SETTINGS } from './adminStore.js';
+import {
+  listDbUserRows,
+  findDbUserByPublicId,
+  loadUserDirectory,
+  listDbRecordedConversions,
+  findDbRecordedConversion,
+  dbStorageTotals,
+  storedObjectExists,
+} from './admin.repository.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
-import { User } from '../auth/user.model.js';
-import { ConversionJob } from '../converter/conversion.model.js';
+import { updateStatus as updateUserStatus } from '../auth/user.repository.js';
+import { deleteAllRecorded } from '../history/conversion.repository.js';
+import { deleteFilesForUser, storageStatsForUser } from '../storage/file.repository.js';
+import { persistJob } from '../history/history.service.js';
 import { logger } from '../../core/logger/logger.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -61,10 +71,13 @@ function errorCategory(job) {
   return 'Processing Error';
 }
 
-function ownerFor(job) {
+function ownerFor(job, directory = null) {
   if (job.userId == null) {
     return { publicId: null, name: 'Guest session', email: null, role: 'guest' };
   }
+  const mapped = directory?.get(String(job.userId));
+  if (mapped) return mapped;
+
   const user = adminStore.findByInternalId(job.userId);
   if (!user) {
     return {
@@ -79,16 +92,18 @@ function ownerFor(job) {
 
 function outputAvailable(job) {
   if (job.outputDeletedAt || !job.result) return false;
-  if (job.result.outputPath) return fileVault.has(job.result.outputPath);
+  if (job.result.outputPath) {
+    return fileVault.has(job.result.outputPath) || storedObjectExists(job.result.outputPath);
+  }
   return job.result.payload != null;
 }
 
 function originalAvailable(job) {
   if (job.originalDeletedAt || !job.tempFilePath) return false;
-  return fileVault.has(job.tempFilePath);
+  return fileVault.has(job.tempFilePath) || storedObjectExists(job.tempFilePath);
 }
 
-export function jobSummary(job) {
+export function jobSummary(job, directory = null) {
   return {
     id: job.id,
     fileName: job.originalFileName,
@@ -103,7 +118,7 @@ export function jobSummary(job) {
     stage: job.stage,
     error: job.error || null,
     errorCategory: job.status === 'failed' ? errorCategory(job) : null,
-    owner: ownerFor(job),
+    owner: ownerFor(job, directory),
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     durationMs: job.result?.durationMs || 0,
@@ -130,12 +145,49 @@ function weeklyCounts(jobs) {
   return weeks;
 }
 
-export function getSystemStatus() {
+/** Merges durable records with live in-memory jobs (live state wins per id). */
+function mergeAdminJobs(recorded, live) {
+  const liveById = new Map(live.map((job) => [job.id, job]));
+  const seen = new Set();
+  const merged = recorded.map((entry) => {
+    const job = liveById.get(entry.id);
+    if (!job) return entry;
+    seen.add(entry.id);
+    return job;
+  });
+
+  for (const job of live) {
+    if (!seen.has(job.id)) merged.push(job);
+  }
+
+  return merged.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+async function loadAdminJobs(ownerId = null) {
+  const live = ownerId == null ? jobManager.listAllJobs() : jobManager.listJobs(ownerId);
+  const recorded = await listDbRecordedConversions(ownerId);
+  if (recorded === null) return live;
+  return mergeAdminJobs(recorded, live);
+}
+
+async function loadUserRows() {
+  const dbRows = await listDbUserRows();
+  if (dbRows) return dbRows;
+  return adminStore.listUsers().map(buildUserRow);
+}
+
+export async function getSystemStatus() {
   const settings = adminStore.getSettings();
   const memory = process.memoryUsage();
   const usedMb = Math.round(memory.rss / MB);
   const activeJobs = jobManager.listAllJobs().filter((job) => ACTIVE_STATUSES.includes(job.status)).length;
-  const storage = fileVault.totalStats();
+
+  const stored = await dbStorageTotals();
+  let storage = stored;
+  if (!storage || storage.objectCount === 0) {
+    const vault = fileVault.totalStats();
+    storage = vault.objectCount > 0 ? vault : stored || vault;
+  }
 
   return {
     status: settings.maintenanceMode ? 'maintenance' : 'operational',
@@ -162,10 +214,14 @@ export function getSystemStatus() {
   };
 }
 
-export function getDashboard() {
-  const jobs = jobManager.listAllJobs();
-  const users = adminStore.listUsers();
+export async function getDashboard() {
   const settings = adminStore.getSettings();
+  const [users, jobs, system, directory] = await Promise.all([
+    loadUserRows(),
+    loadAdminJobs(),
+    getSystemStatus(),
+    loadUserDirectory(),
+  ]);
 
   const completed = jobs.filter((job) => job.status === 'completed');
   const failed = jobs.filter((job) => job.status === 'failed');
@@ -185,7 +241,6 @@ export function getDashboard() {
     };
   });
 
-  const system = getSystemStatus();
   const deletedUsers = users.filter((user) => user.status === 'deleted');
 
   return {
@@ -210,8 +265,8 @@ export function getDashboard() {
     },
     directionSplit,
     weekly: weeklyCounts(jobs),
-    recentConversions: jobs.slice(0, 6).map(jobSummary),
-    recentFailures: failed.slice(0, 5).map(jobSummary),
+    recentConversions: jobs.slice(0, 6).map((job) => jobSummary(job, directory)),
+    recentFailures: failed.slice(0, 5).map((job) => jobSummary(job, directory)),
     system: {
       ...system,
       settings: {
@@ -251,22 +306,44 @@ function buildUserRow(user) {
   };
 }
 
-export function listUsers({
+function filterUserRows(rows, { query = '', status = 'all', joined = 'all' } = {}) {
+  const needle = String(query || '').trim().toLowerCase();
+  const now = Date.now();
+
+  return rows.filter((row) => {
+    if (needle) {
+      const haystack = `${row.name} ${row.email} ${row.publicId}`.toLowerCase();
+      if (!haystack.includes(needle)) return false;
+    }
+    if (status !== 'all' && row.status !== status) return false;
+    if (joined !== 'all') {
+      const joinedAt = new Date(row.joinedAt).getTime();
+      if (joined === '30d' && now - joinedAt > 30 * DAY_MS) return false;
+      if (joined === 'quarter' && now - joinedAt > 90 * DAY_MS) return false;
+      if (joined === 'ytd' && new Date(row.joinedAt).getFullYear() !== new Date().getFullYear()) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+export async function listUsers({
   query = '',
   status = 'all',
   activity = 'all',
   joined = 'all',
   sort = 'newest',
 } = {}) {
-  let rows = adminStore.listUsers({ query, status, joined }).map(buildUserRow);
+  let rows = filterUserRows(await loadUserRows(), { query, status, joined });
 
   if (activity !== 'all') {
     rows = rows.filter((row) => row.activity === activity);
   }
 
   const sorters = {
-    newest: (a, b) => b.joinedAt.localeCompare(a.joinedAt),
-    oldest: (a, b) => a.joinedAt.localeCompare(b.joinedAt),
+    newest: (a, b) => String(b.joinedAt).localeCompare(String(a.joinedAt)),
+    oldest: (a, b) => String(a.joinedAt).localeCompare(String(b.joinedAt)),
     name: (a, b) => a.name.localeCompare(b.name),
     conversions: (a, b) => b.conversions.total - a.conversions.total,
     storage: (a, b) => b.storageBytes - a.storageBytes,
@@ -276,7 +353,35 @@ export function listUsers({
   return rows;
 }
 
-export function getUserDetail(publicId) {
+export async function getUserDetail(publicId) {
+  const db = await findDbUserByPublicId(publicId);
+  if (db) {
+    const [storage, jobs] = await Promise.all([
+      storageStatsForUser(db.internalId),
+      loadAdminJobs(db.internalId),
+    ]);
+    const directory = await loadUserDirectory();
+    const row = db.row;
+
+    return {
+      user: row,
+      storage: storage || {
+        originalCount: row.originalCount,
+        outputCount: row.outputCount,
+        objectCount: row.objectCount,
+        originalBytes: 0,
+        outputBytes: 0,
+        usedBytes: row.storageBytes,
+        quotaBytes: row.quotaBytes,
+      },
+      recentConversions: jobs.slice(0, 10).map((job) => jobSummary(job, directory)),
+      totals: {
+        ...row.conversions,
+        lastActiveAt: row.lastActiveAt,
+      },
+    };
+  }
+
   const user = adminStore.getUser(publicId);
   if (!user) return null;
 
@@ -296,7 +401,7 @@ export function getUserDetail(publicId) {
       usedBytes: 0,
       quotaBytes: 0,
     },
-    recentConversions: jobs.slice(0, 10).map(jobSummary),
+    recentConversions: jobs.slice(0, 10).map((job) => jobSummary(job)),
     totals: {
       ...row.conversions,
       lastActiveAt: row.lastActiveAt,
@@ -311,7 +416,36 @@ function logActor(context) {
   };
 }
 
-export function suspendUser(publicId, { reason, ...context } = {}) {
+export async function suspendUser(publicId, { reason, ...context } = {}) {
+  const db = await findDbUserByPublicId(publicId);
+  if (db) {
+    if (db.doc.status === 'deleted') return { error: 'USER_DELETED' };
+    if (db.doc.status === 'suspended') return { user: db.row, changed: false };
+
+    let updated;
+    try {
+      updated = await updateUserStatus(db.internalId, 'suspended', {
+        reason: reason || 'Administrative action',
+      });
+    } catch (error) {
+      logger.error('Admin user suspension failed in database', { publicId, error: error.message });
+      return { error: 'UPDATE_FAILED' };
+    }
+    adminStore.recordSecurityEvent({
+      eventType: 'USER_SUSPENDED',
+      ...logActor(context),
+      outcome: 'Executed & Logged',
+      metadata: {
+        userId: publicId,
+        email: db.doc.email,
+        reason: updated?.suspendedReason || reason || 'Administrative action',
+      },
+    });
+    logger.info('Admin suspended user', { publicId });
+    const refreshed = await findDbUserByPublicId(publicId);
+    return { user: refreshed?.row || db.row, changed: true };
+  }
+
   const existing = adminStore.getUser(publicId);
   if (!existing) return { error: 'USER_NOT_FOUND' };
   if (existing.status === 'deleted') return { error: 'USER_DELETED' };
@@ -330,7 +464,29 @@ export function suspendUser(publicId, { reason, ...context } = {}) {
   return { user: buildUserRow(updated), changed: true };
 }
 
-export function reactivateUser(publicId, context = {}) {
+export async function reactivateUser(publicId, context = {}) {
+  const db = await findDbUserByPublicId(publicId);
+  if (db) {
+    if (db.doc.status === 'deleted') return { error: 'USER_DELETED' };
+    if (db.doc.status === 'active') return { user: db.row, changed: false };
+
+    try {
+      await updateUserStatus(db.internalId, 'active');
+    } catch (error) {
+      logger.error('Admin user reactivation failed in database', { publicId, error: error.message });
+      return { error: 'UPDATE_FAILED' };
+    }
+    adminStore.recordSecurityEvent({
+      eventType: 'USER_REACTIVATED',
+      ...logActor(context),
+      outcome: 'Executed & Logged',
+      metadata: { userId: publicId, email: db.doc.email },
+    });
+    logger.info('Admin reactivated user', { publicId });
+    const refreshed = await findDbUserByPublicId(publicId);
+    return { user: refreshed?.row || db.row, changed: true };
+  }
+
   const existing = adminStore.getUser(publicId);
   if (!existing) return { error: 'USER_NOT_FOUND' };
   if (existing.status === 'deleted') return { error: 'USER_DELETED' };
@@ -348,6 +504,55 @@ export function reactivateUser(publicId, context = {}) {
 }
 
 export async function deleteUser(publicId, context = {}) {
+  const db = await findDbUserByPublicId(publicId);
+  if (db) {
+    if (db.doc.status === 'deleted') return { error: 'USER_DELETED' };
+
+    const jobs = jobManager.listJobs(db.internalId);
+    for (const job of jobs.filter((entry) => ACTIVE_STATUSES.includes(entry.status))) {
+      const cancelled = await jobManager.cancelJob(job.id);
+      await persistJob(cancelled);
+    }
+    const removedCount = jobManager.removeInactiveJobs(db.internalId).length;
+    const purgedFiles = await fileVault.purgeOwner(db.internalId);
+
+    let storedRemoved = 0;
+    try {
+      storedRemoved = await deleteAllRecorded(db.internalId);
+      await deleteFilesForUser(db.internalId);
+      await updateUserStatus(db.internalId, 'deleted');
+    } catch (error) {
+      logger.error('Admin user deletion failed in database', { publicId, error: error.message });
+      return { error: 'DELETION_FAILED' };
+    }
+
+    adminStore.recordSecurityEvent({
+      eventType: 'USER_DELETED',
+      ...logActor(context),
+      outcome: 'Executed & Logged',
+      metadata: {
+        userId: publicId,
+        email: db.doc.email,
+        removedJobs: Math.max(removedCount, storedRemoved),
+        purgedFiles,
+      },
+    });
+    logger.info('Admin deleted user account data', {
+      publicId,
+      removedCount,
+      storedRemoved,
+      purgedFiles,
+    });
+
+    const refreshed = await findDbUserByPublicId(publicId);
+    return {
+      changed: true,
+      removedJobs: Math.max(removedCount, storedRemoved),
+      purgedFiles,
+      user: refreshed?.row || { ...db.row, status: 'deleted' },
+    };
+  }
+
   const existing = adminStore.getUser(publicId);
   if (!existing) return { error: 'USER_NOT_FOUND' };
   if (existing.status === 'deleted') return { error: 'USER_DELETED' };
@@ -356,20 +561,11 @@ export async function deleteUser(publicId, context = {}) {
   const jobs = internalId == null ? [] : jobManager.listJobs(internalId);
 
   for (const job of jobs.filter((entry) => ACTIVE_STATUSES.includes(entry.status))) {
-    await jobManager.cancelJob(job.id);
+    const cancelled = await jobManager.cancelJob(job.id);
+    await persistJob(cancelled);
   }
   const removedCount = internalId == null ? 0 : jobManager.removeInactiveJobs(internalId).length;
   const purgedFiles = internalId == null ? 0 : await fileVault.purgeOwner(internalId);
-
-  if (mongoose.connection.readyState === 1 && mongoose.isValidObjectId(internalId)) {
-    try {
-      await ConversionJob.deleteMany({ userId: internalId });
-      await User.deleteOne({ _id: internalId });
-    } catch (error) {
-      logger.error('Admin user deletion failed in database', { publicId, error: error.message });
-      return { error: 'DELETION_FAILED' };
-    }
-  }
 
   adminStore.setUserStatus(publicId, 'deleted');
   adminStore.recordSecurityEvent({
@@ -394,8 +590,8 @@ export async function deleteUser(publicId, context = {}) {
 }
 
 // ----------------------------------------------------------- Conversions
-export function getConversionStats() {
-  const jobs = jobManager.listAllJobs();
+export async function getConversionStats() {
+  const jobs = await loadAdminJobs();
   const settings = adminStore.getSettings();
   const completed = jobs.filter((job) => job.status === 'completed');
   const failed = jobs.filter((job) => job.status === 'failed');
@@ -432,7 +628,7 @@ export function getConversionStats() {
   };
 }
 
-export function listConversions({
+export async function listConversions({
   query = '',
   status = 'all',
   direction = 'all',
@@ -440,50 +636,49 @@ export function listConversions({
 } = {}) {
   const needle = String(query || '').trim().toLowerCase();
   const cutoff = rangeCutoff(range);
+  const [jobs, directory] = await Promise.all([loadAdminJobs(), loadUserDirectory()]);
 
-  return jobManager
-    .listAllJobs()
+  return jobs
     .filter((job) => {
       if (status === 'active' && !ACTIVE_STATUSES.includes(job.status)) return false;
       if (status !== 'all' && status !== 'active' && job.status !== status) return false;
       if (direction !== 'all' && job.request?.direction !== direction) return false;
       if (cutoff && new Date(job.createdAt).getTime() < cutoff) return false;
       if (needle) {
-        const owner = ownerFor(job);
+        const owner = ownerFor(job, directory);
         const haystack = `${job.id} ${job.originalFileName} ${owner.name} ${owner.email || ''}`.toLowerCase();
         if (!haystack.includes(needle)) return false;
       }
       return true;
     })
-    .map(jobSummary);
+    .map((job) => jobSummary(job, directory));
 }
 
-export function getFailureReport({ query = '', category = 'all', range = 'all' } = {}) {
+export async function getFailureReport({ query = '', category = 'all', range = 'all' } = {}) {
   const needle = String(query || '').trim().toLowerCase();
   const cutoff = rangeCutoff(range);
+  const [jobs, directory] = await Promise.all([loadAdminJobs(), loadUserDirectory()]);
 
-  const failed = jobManager
-    .listAllJobs()
-    .filter((job) => job.status === 'failed')
-    .filter((job) => {
-      if (cutoff && new Date(job.createdAt).getTime() < cutoff) return false;
-      if (category !== 'all' && errorCategory(job) !== category) return false;
-      if (needle) {
-        const owner = ownerFor(job);
-        const haystack = `${job.id} ${job.originalFileName} ${owner.name} ${owner.email || ''} ${job.error || ''}`.toLowerCase();
-        if (!haystack.includes(needle)) return false;
-      }
-      return true;
-    });
+  const allFailed = jobs.filter((job) => job.status === 'failed');
+
+  const failed = allFailed.filter((job) => {
+    if (cutoff && new Date(job.createdAt).getTime() < cutoff) return false;
+    if (category !== 'all' && errorCategory(job) !== category) return false;
+    if (needle) {
+      const owner = ownerFor(job, directory);
+      const haystack = `${job.id} ${job.originalFileName} ${owner.name} ${owner.email || ''} ${job.error || ''}`.toLowerCase();
+      if (!haystack.includes(needle)) return false;
+    }
+    return true;
+  });
 
   const categoryCounts = {};
-  for (const job of jobManager.listAllJobs().filter((entry) => entry.status === 'failed')) {
+  for (const job of allFailed) {
     const label = errorCategory(job);
     categoryCounts[label] = (categoryCounts[label] || 0) + 1;
   }
 
   const now = Date.now();
-  const allFailed = jobManager.listAllJobs().filter((job) => job.status === 'failed');
 
   return {
     stats: {
@@ -496,19 +691,21 @@ export function getFailureReport({ query = '', category = 'all', range = 'all' }
     },
     categories: Object.entries(categoryCounts).map(([label, count]) => ({ label, count })),
     jobs: failed.map((job) => ({
-      ...jobSummary(job),
+      ...jobSummary(job, directory),
       errorDetail: job.error,
       diagnostics: (job.result?.diagnostics || []).slice(0, 20),
     })),
   };
 }
 
-export function getConversionDetail(jobId) {
-  const job = jobManager.getJob(jobId);
+export async function getConversionDetail(jobId) {
+  const job = jobManager.getJob(jobId) || (await findDbRecordedConversion(jobId));
   if (!job) return null;
 
+  const directory = await loadUserDirectory();
+
   return {
-    ...jobSummary(job),
+    ...jobSummary(job, directory),
     request: {
       direction: job.request?.direction || null,
       mode: job.request?.mode || 'normal',
@@ -543,20 +740,20 @@ export function getSecurityLogs(filters = {}) {
 }
 
 // ----------------------------------------------------------------- Config
-export function getConfig() {
+export async function getConfig() {
   return {
     settings: adminStore.getSettings(),
     defaults: { ...DEFAULT_SETTINGS },
-    system: getSystemStatus(),
+    system: await getSystemStatus(),
   };
 }
 
-export function saveConfig(patch, context = {}) {
+export async function saveConfig(patch, context = {}) {
   const settings = adminStore.updateSettings(patch, {
     actorEmail: context.actorEmail || null,
     sourceIp: context.sourceIp || 'unknown',
   });
-  return { settings, system: getSystemStatus() };
+  return { settings, system: await getSystemStatus() };
 }
 
 export function resetConfig(context = {}) {

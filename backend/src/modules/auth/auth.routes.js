@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
-import { User } from './user.model.js';
+import { findByEmail, findById, upsertGoogleUser } from './user.repository.js';
 import { config } from '../../core/config/backend.config.js';
 import { adminStore, LOCKOUT_THRESHOLD } from '../admin/adminStore.js';
 import { logger } from '../../core/logger/logger.service.js';
@@ -23,12 +23,21 @@ function mockAuthAllowed() {
 const router = express.Router();
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-/** Returns 'suspended' | 'deleted' | null for a known registered email. */
-function blockedAccountStatus(email) {
+/**
+ * Returns 'suspended' | 'deleted' | null for a known registered email.
+ * The database is the source of truth when connected; the in-memory registry is
+ * only a fallback for offline dev/tests.
+ */
+async function blockedAccountStatus(email) {
+  if (mongoose.connection.readyState === 1) {
+    const user = await findByEmail(email);
+    if (user?.status && user.status !== 'active') return user.status;
+  }
+
   const account = adminStore.findByEmail(email);
-  if (!account) return null;
-  if (account.status === 'suspended') return 'suspended';
-  if (account.status === 'deleted') return 'deleted';
+  if (account?.status === 'suspended' || account?.status === 'deleted') {
+    return account.status;
+  }
   return null;
 }
 
@@ -44,28 +53,17 @@ async function findOrCreateGoogleUser(payload) {
     };
   }
 
-  try {
-    let user = await User.findOne({ email: payload.email });
-    if (!user) {
-      user = await User.create({
-        googleId: payload.sub,
-        email: payload.email,
-        name: payload.name || 'User',
-        avatarUrl: payload.picture || '',
-        role: 'registered',
-      });
-      logger.info('New registered user created via Google OAuth', { email: user.email });
-    }
-    return user;
-  } catch {
-    return {
-      _id: 'mock_mongo_user_id',
-      email: payload.email,
-      name: payload.name,
-      avatarUrl: payload.picture,
-      role: 'registered',
-    };
+  const isNew = !(await findByEmail(payload.email));
+  const user = await upsertGoogleUser({
+    googleId: payload.sub,
+    email: payload.email,
+    name: payload.name,
+    avatarUrl: payload.picture,
+  });
+  if (isNew) {
+    logger.info('New registered user created via Google OAuth', { email: user.email });
   }
+  return user;
 }
 
 function frontendLoginLocation(params = {}) {
@@ -125,7 +123,7 @@ router.post('/google', async (req, res) => {
     }
 
     // Suspended or deleted accounts are refused before any session is created (PRD §8.2).
-    const blocked = blockedAccountStatus(payload.email);
+    const blocked = await blockedAccountStatus(payload.email);
     if (blocked === 'suspended') {
       return res.status(403).json({
         error: 'ACCOUNT_SUSPENDED',
@@ -141,12 +139,16 @@ router.post('/google', async (req, res) => {
 
     const user = await findOrCreateGoogleUser(payload);
 
-    adminStore.upsertRegisteredUser({
-      id: user._id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-    });
+    // MongoDB is the user directory when connected; the mirror only keeps the
+    // offline/mock mode (no database) usable.
+    if (mongoose.connection.readyState !== 1) {
+      adminStore.upsertRegisteredUser({
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        avatarUrl: user.avatarUrl,
+      });
+    }
 
     establishUserSession(req, user);
 
@@ -226,19 +228,21 @@ router.get('/google/callback', async (req, res) => {
       throw new Error('Google identity has no email');
     }
 
-    const blocked = blockedAccountStatus(payload.email);
+    const blocked = await blockedAccountStatus(payload.email);
     if (blocked) {
       return res.redirect(frontendLoginLocation({ auth_error: `account_${blocked}` }));
     }
 
     const user = await findOrCreateGoogleUser(payload);
 
-    adminStore.upsertRegisteredUser({
-      id: user._id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-    });
+    if (mongoose.connection.readyState !== 1) {
+      adminStore.upsertRegisteredUser({
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        avatarUrl: user.avatarUrl,
+      });
+    }
 
     establishUserSession(req, user);
 
@@ -390,12 +394,25 @@ router.post('/admin/recovery', (req, res) => {
  * Returns currently logged-in user or guest session context.
  * Suspended or deleted accounts lose their session immediately.
  */
-router.get('/me', (req, res) => {
+router.get('/me', async (req, res) => {
   if (req.session && req.session.user) {
     const sessionUser = req.session.user;
 
     if (sessionUser.role === 'registered') {
-      const account = adminStore.findByInternalId(sessionUser.id);
+      let account = null;
+      if (mongoose.connection.readyState === 1 && mongoose.isValidObjectId(sessionUser.id)) {
+        try {
+          const stored = await findById(sessionUser.id).lean();
+          account = stored
+            ? { status: stored.status, suspendedReason: stored.suspendedReason || null }
+            : null;
+        } catch {
+          account = null;
+        }
+      } else {
+        account = adminStore.findByInternalId(sessionUser.id);
+      }
+
       if (account && account.status !== 'active') {
         req.session.destroy(() => {});
         res.clearCookie('fdc.sid');

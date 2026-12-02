@@ -207,6 +207,8 @@ export function UserHistory() {
 
   const hasFilters = Boolean(query.trim()) || formatFilter !== 'all' || statusFilter !== 'all';
   const selectedEntry = entries.find((entry) => entry.id === selectedId) || null;
+  const historyLimit = stats?.historyLimit ?? 10;
+  const savedCount = stats?.total ?? entries.length;
   const storage = stats?.storage || {
     objectCount: 0,
     originalCount: 0,
@@ -415,8 +417,8 @@ export function UserHistory() {
           icon={History}
           tone="bg-brand-primary-soft text-brand-primary"
           accent="bg-gradient-brand"
-          value={(stats?.total ?? entries.length).toLocaleString('en-US')}
-          hint="Records"
+          value={savedCount.toLocaleString('en-US')}
+          hint={`${historyLimit}-record save limit`}
         />
         <StatCard
           label="R2 Vault Objects"
@@ -444,6 +446,23 @@ export function UserHistory() {
           progress={stats?.verificationRate ?? 0}
         />
       </m.div>
+
+      {savedCount >= historyLimit && (
+        <m.div
+          variants={pageItem}
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-warning-border bg-warning-bg p-4 text-warning-text"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="text-label-lg font-semibold">Saved history limit reached</p>
+            <p className="mt-0.5 text-body-sm">
+              You are using {savedCount} of {historyLimit} saved records. New conversions still run, but they
+              will not be saved until you delete an older history record. Files are never removed automatically.
+            </p>
+          </div>
+        </m.div>
+      )}
 
       <m.div
         variants={pageItem}

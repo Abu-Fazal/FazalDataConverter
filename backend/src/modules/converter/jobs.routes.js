@@ -1,15 +1,38 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/authorization.middleware.js';
 import { identifyUser, requireJobOwnership } from '../../core/middleware/authentication.middleware.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
 import { purgeTempFile } from '../storage/cleanup.service.js';
+import { markFileDeleted } from '../storage/file.repository.js';
+import {
+  deleteInactiveRecorded,
+  deleteRecordedByJobId,
+  markOriginalDeleted,
+  markOutputDeleted,
+} from '../history/conversion.repository.js';
+import {
+  HISTORY_DIRECTIONS,
+  HISTORY_STATUSES,
+  loadHistory,
+  persistJob,
+} from '../history/history.service.js';
 
 const router = express.Router();
 
 const ACTIVE_STATUSES = ['pending', 'processing'];
+
+const historyQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1000).optional().default(1),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(25),
+  status: z.enum([...HISTORY_STATUSES]).optional().default('all'),
+  direction: z.enum([...HISTORY_DIRECTIONS]).optional().default('all'),
+  search: z.string().trim().max(120).optional().default(''),
+  sort: z.enum(['newest', 'oldest']).optional().default('newest'),
+});
 
 function publicResult(result) {
   if (!result) return null;
@@ -28,107 +51,115 @@ function outputAvailable(job) {
   return job.result.payload != null;
 }
 
-function historyEntry(job) {
-  const summary = job.result || {};
-  const counts = summary.counts || {};
-  const verification = summary.verification || null;
+function localObjectExists(key) {
+  if (!key || String(key).startsWith('memory:')) return false;
+  try {
+    return fs.existsSync(key);
+  } catch {
+    return false;
+  }
+}
 
+function recordedAvailability(doc) {
   return {
-    id: job.id,
-    originalFileName: job.originalFileName,
-    fileSizeBytes: job.fileSizeBytes,
-    sourceFormat: job.sourceFormat,
-    targetFormat: job.targetFormat,
-    direction: job.request?.direction || null,
-    mode: job.request?.mode || 'normal',
-    status: job.status,
-    progress: job.progress,
-    stage: job.stage,
-    createdAt: job.createdAt,
-    updatedAt: job.updatedAt,
-    durationMs: summary.durationMs || 0,
-    sheetCount: summary.sheetCount ?? null,
-    rowCount: summary.rowCount ?? null,
-    cellCount: summary.cellCount ?? null,
-    outputFileName: summary.filename || null,
-    outputSizeBytes: summary.sizeBytes || 0,
-    originalAvailable: originalAvailable(job),
-    outputAvailable: outputAvailable(job),
-    verification: verification
-      ? { verified: Boolean(verification.verified), coveragePct: verification.coveragePct ?? 0 }
-      : null,
-    integrityScore: summary.integrityScore ?? null,
-    diagnosticsCount: summary.diagnostics?.length || 0,
-    counts: {
-      fatal: counts.fatal || 0,
-      recoverable: counts.recoverable || 0,
-      warnings: counts.warnings || 0,
-    },
-    error: job.error || null,
-    retryOf: job.request?.retryOf || null,
+    originalAvailable: !doc.originalDeletedAt && localObjectExists(doc.r2OriginalKey),
+    outputAvailable: !doc.outputDeletedAt && localObjectExists(doc.r2ConvertedKey),
   };
 }
 
-function buildStats(entries, ownerId) {
-  const total = entries.length;
-  const completed = entries.filter((entry) => entry.status === 'completed').length;
-  const failed = entries.filter((entry) => entry.status === 'failed').length;
-  const active = entries.filter((entry) => ACTIVE_STATUSES.includes(entry.status)).length;
-  const verified = entries.filter(
-    (entry) => entry.status === 'completed' && entry.verification?.verified,
-  ).length;
-  const vault = fileVault.statsForOwner(ownerId);
-
-  const weekly = [];
-  const now = new Date();
-  for (let offset = 6; offset >= 0; offset -= 1) {
-    const day = new Date(now);
-    day.setUTCDate(day.getUTCDate() - offset);
-    const key = day.toISOString().slice(0, 10);
-    weekly.push({
-      date: key,
-      count: entries.filter((entry) => String(entry.createdAt).slice(0, 10) === key).length,
-    });
-  }
+/**
+ * Status payload rebuilt from the stored conversion after a restart, when the
+ * in-memory job (and any JSON payload held in it) is gone.
+ */
+function recordedStatusPayload(doc) {
+  const summary = doc.summary || {};
+  const verification = doc.verificationReport || {};
+  const availability = recordedAvailability(doc);
 
   return {
-    total,
-    completed,
-    failed,
-    active,
-    successRate: total > 0 ? Math.round((completed / total) * 1000) / 10 : 0,
-    verificationRate: completed > 0 ? Math.round((verified / completed) * 1000) / 10 : 100,
-    weekly,
-    storage: vault,
+    id: doc.jobId,
+    status: doc.status,
+    progress: doc.status === 'completed' ? 100 : 0,
+    stage:
+      doc.status === 'completed'
+        ? 'Completed'
+        : doc.status === 'failed'
+          ? 'Failed'
+          : doc.status === 'cancelled'
+            ? 'Cancelled by user'
+            : 'Queued',
+    result: summary.outputFileName
+      ? {
+          direction: doc.direction,
+          mode: doc.conversionMode,
+          targetFormat: doc.targetFormat,
+          filename: summary.outputFileName,
+          sizeBytes: summary.outputSizeBytes || 0,
+          durationMs: doc.processingDurationMs || 0,
+          sheetCount: summary.sheetCount ?? null,
+          rowCount: summary.rowCount ?? null,
+          cellCount: summary.cellCount ?? null,
+          integrityScore: summary.integrityScore ?? null,
+          counts: summary.counts || { fatal: 0, recoverable: 0, warnings: 0 },
+          verification: {
+            verified: Boolean(verification.verified),
+            coveragePct: verification.supportedCoveragePct ?? 0,
+          },
+          diagnostics: [],
+        }
+      : null,
+    error: doc.errorMessage || null,
+    file: {
+      name: doc.originalFileName,
+      sizeBytes: doc.fileSizeBytes,
+      sourceFormat: doc.sourceFormat,
+      targetFormat: doc.targetFormat,
+    },
+    originalAvailable: availability.originalAvailable,
+    outputAvailable: availability.outputAvailable,
+    createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : null,
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : null,
   };
 }
 
 /**
  * GET /api/jobs
- * Lists the authenticated user's own conversion history, newest first (PRD §7.3).
+ * Lists the authenticated user's own conversion history, newest first
+ * (PRD §7.3). Backed by the `conversions` collection when the database is
+ * available, with in-memory jobs overlaid; supports pagination, status and
+ * direction filters, filename search, and created-at sorting.
  */
-router.get('/', identifyUser, requireAuth, (req, res) => {
-  const entries = jobManager.listJobs(req.userId).map(historyEntry);
-  res.status(200).json({
-    success: true,
-    data: entries,
-    stats: buildStats(entries, req.userId),
-  });
+router.get('/', identifyUser, requireAuth, async (req, res) => {
+  const parsed = historyQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'INVALID_QUERY',
+      message: 'The history query parameters are invalid.',
+      details: parsed.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+
+  const { data, stats, pagination } = await loadHistory(req.userId, parsed.data);
+  res.status(200).json({ success: true, data, stats, pagination });
 });
 
 /**
  * GET /api/jobs/status/:jobId
- * Returns current progress, processing stage, and converted results when complete (TRD §7.15).
- * Guests may poll transient jobs from their own session; job ownership is enforced server-side.
+ * Returns current progress, processing stage, and converted results when complete
+ * (TRD §7.15). Guests may poll transient jobs from their own session; ownership
+ * is enforced server-side, including for stored conversions after a restart.
  */
 router.get('/status/:jobId', identifyUser, requireJobOwnership, (req, res) => {
   const { jobId } = req.params;
-  const job = jobManager.getJob(jobId);
+  const job = req.job || jobManager.getJob(jobId);
 
   if (!job) {
-    return res.status(404).json({
-      error: 'JOB_NOT_FOUND',
-      message: `No active job found with ID: ${jobId}`,
+    return res.status(200).json({
+      success: true,
+      job: recordedStatusPayload(req.recordedConversion),
     });
   }
 
@@ -160,11 +191,31 @@ router.get('/status/:jobId', identifyUser, requireJobOwnership, (req, res) => {
  * Streams the converted output only to the job owner (PRD §9.2, TRD §10.13).
  */
 router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
-  const job = jobManager.getJob(req.params.jobId);
+  const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {
-    return res.status(404).json({ error: 'JOB_NOT_FOUND', message: 'The conversion job no longer exists.' });
+    const recorded = req.recordedConversion;
+    const availability = recordedAvailability(recorded);
+    const outputName = recorded.summary?.outputFileName;
+
+    if (
+      recorded.status !== 'completed' ||
+      !availability.outputAvailable ||
+      !outputName
+    ) {
+      return res.status(409).json({
+        error: 'OUTPUT_NOT_READY',
+        message: 'The converted output is no longer available. Convert the file again to download it.',
+      });
+    }
+
+    return res.download(recorded.r2ConvertedKey, path.basename(outputName), (error) => {
+      if (error && !res.headersSent) {
+        res.status(500).json({ error: 'DOWNLOAD_FAILED', message: 'Could not stream the converted file.' });
+      }
+    });
   }
+
   if (job.status !== 'completed' || !job.result || job.outputDeletedAt) {
     return res.status(409).json({
       error: 'OUTPUT_NOT_READY',
@@ -206,10 +257,32 @@ router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, re
  * GET /api/jobs/original/:jobId
  * Streams the stored original upload back to its owner (PRD §7.4).
  */
-router.get('/original/:jobId', identifyUser, requireJobOwnership, (req, res) => {
-  const job = jobManager.getJob(req.params.jobId);
+router.get('/original/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
+  const job = req.job || jobManager.getJob(req.params.jobId);
 
-  if (!job || !job.tempFilePath) {
+  if (!job) {
+    const recorded = req.recordedConversion;
+    const availability = recordedAvailability(recorded);
+
+    if (!availability.originalAvailable) {
+      return res.status(410).json({
+        error: 'ORIGINAL_DELETED',
+        message: 'The original file has been deleted from storage.',
+      });
+    }
+
+    return await res.download(
+      recorded.r2OriginalKey,
+      path.basename(recorded.originalFileName),
+      (error) => {
+        if (error && !res.headersSent) {
+          res.status(500).json({ error: 'DOWNLOAD_FAILED', message: 'Could not stream the original file.' });
+        }
+      }
+    );
+  }
+
+  if (!job.tempFilePath) {
     return res.status(404).json({ error: 'ORIGINAL_NOT_FOUND', message: 'The original file is not stored for this entry.' });
   }
   if (job.originalDeletedAt || !fileVault.has(job.tempFilePath) || !fs.existsSync(job.tempFilePath)) {
@@ -232,12 +305,12 @@ router.get('/original/:jobId', identifyUser, requireJobOwnership, (req, res) => 
  */
 router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
   const { jobId } = req.params;
-  const job = jobManager.getJob(jobId);
+  const job = req.job || jobManager.getJob(jobId);
 
   if (!job) {
-    return res.status(404).json({
-      error: 'JOB_NOT_FOUND',
-      message: `Cannot cancel: job ${jobId} does not exist.`,
+    return res.status(409).json({
+      error: 'JOB_NOT_CANCELLABLE',
+      message: 'This conversion has already finished.',
     });
   }
 
@@ -249,6 +322,7 @@ router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res
   }
 
   const cancelledJob = await jobManager.cancelJob(jobId);
+  await persistJob(cancelledJob);
 
   res.status(200).json({
     success: true,
@@ -265,9 +339,16 @@ router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res
  * Permanently deletes only the stored original file (PRD §7.4).
  */
 router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
-  const job = jobManager.getJob(req.params.jobId);
+  const job = req.job || jobManager.getJob(req.params.jobId);
+
   if (!job) {
-    return res.status(404).json({ error: 'JOB_NOT_FOUND', message: 'The conversion entry no longer exists.' });
+    const recorded = req.recordedConversion;
+    if (!recorded.originalDeletedAt && localObjectExists(recorded.r2OriginalKey)) {
+      await purgeTempFile(recorded.r2OriginalKey);
+    }
+    await markOriginalDeleted(recorded.jobId);
+    await markFileDeleted(recorded.r2OriginalKey);
+    return res.status(200).json({ success: true, originalAvailable: false });
   }
 
   if (job.tempFilePath) {
@@ -283,6 +364,8 @@ router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership
       await purgeTempFile(job.tempFilePath);
     }
     jobManager.markSourceDeleted(job.tempFilePath);
+    await markOriginalDeleted(job.id);
+    await markFileDeleted(job.tempFilePath);
   }
 
   res.status(200).json({ success: true, originalAvailable: false });
@@ -293,10 +376,25 @@ router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership
  * Permanently deletes only the converted output (PRD §7.4).
  */
 router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
-  const job = jobManager.getJob(req.params.jobId);
+  const job = req.job || jobManager.getJob(req.params.jobId);
+
   if (!job) {
-    return res.status(404).json({ error: 'JOB_NOT_FOUND', message: 'The conversion entry no longer exists.' });
+    const recorded = req.recordedConversion;
+    const availability = recordedAvailability(recorded);
+    if (!recorded.outputDeletedAt && !availability.outputAvailable) {
+      return res.status(409).json({
+        error: 'OUTPUT_UNAVAILABLE',
+        message: 'There is no stored converted output for this entry.',
+      });
+    }
+    if (!recorded.outputDeletedAt && localObjectExists(recorded.r2ConvertedKey)) {
+      await purgeTempFile(recorded.r2ConvertedKey);
+    }
+    await markOutputDeleted(recorded.jobId);
+    await markFileDeleted(recorded.r2ConvertedKey);
+    return res.status(200).json({ success: true, outputAvailable: false });
   }
+
   if (!outputAvailable(job)) {
     return res.status(409).json({
       error: 'OUTPUT_UNAVAILABLE',
@@ -317,6 +415,8 @@ router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, 
   }
 
   jobManager.markOutputDeleted(job.id);
+  await markOutputDeleted(job.id);
+  if (job.result?.outputPath) await markFileDeleted(job.result.outputPath);
   res.status(200).json({ success: true, outputAvailable: false });
 });
 
@@ -324,11 +424,13 @@ router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, 
  * DELETE /api/jobs
  * Clears the user's conversion history records. Stored files stay in the vault (PRD §7.3).
  */
-router.delete('/', identifyUser, requireAuth, (req, res) => {
+router.delete('/', identifyUser, requireAuth, async (req, res) => {
   const removed = jobManager.removeInactiveJobs(req.userId);
+  const recordedRemoved = await deleteInactiveRecorded(req.userId);
+
   res.status(200).json({
     success: true,
-    removedCount: removed.length,
+    removedCount: Math.max(removed.length, recordedRemoved),
     message: 'History records cleared. Stored files remain in your vault.',
   });
 });
@@ -337,8 +439,24 @@ router.delete('/', identifyUser, requireAuth, (req, res) => {
  * DELETE /api/jobs/:jobId
  * Deletes one history record. Stored files stay in the vault (PRD §7.3).
  */
-router.delete('/:jobId', identifyUser, requireAuth, requireJobOwnership, (req, res) => {
-  const job = jobManager.getJob(req.params.jobId);
+router.delete('/:jobId', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
+  const job = req.job || jobManager.getJob(req.params.jobId);
+
+  if (!job) {
+    const recorded = req.recordedConversion;
+    if (ACTIVE_STATUSES.includes(recorded.status)) {
+      return res.status(409).json({
+        error: 'JOB_ACTIVE',
+        message: 'Cancel the conversion before deleting this entry.',
+      });
+    }
+    await deleteRecordedByJobId(recorded.jobId, req.userId);
+    return res.status(200).json({
+      success: true,
+      deletedId: recorded.jobId,
+      message: 'History entry deleted. Stored files remain in your vault.',
+    });
+  }
 
   if (ACTIVE_STATUSES.includes(job.status)) {
     return res.status(409).json({
@@ -348,6 +466,7 @@ router.delete('/:jobId', identifyUser, requireAuth, requireJobOwnership, (req, r
   }
 
   jobManager.removeJob(job.id);
+  await deleteRecordedByJobId(job.id, req.userId);
   res.status(200).json({
     success: true,
     deletedId: job.id,

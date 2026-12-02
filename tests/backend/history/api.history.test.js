@@ -49,6 +49,7 @@ describe('conversion history', () => {
     });
     expect(response.body.stats.weekly).toHaveLength(7);
     expect(response.body.stats.storage).toHaveProperty('usedBytes');
+    expect(response.body.stats.historyLimit).toBe(10);
   });
 
   it('serves and then deletes the stored original', async () => {
@@ -121,6 +122,7 @@ describe('account lifecycle', () => {
       device: expect.any(String),
     });
     expect(response.body.storage.historyCount).toBeGreaterThanOrEqual(1);
+    expect(response.body.storage.historyLimit).toBe(10);
     expect(response.body.storage.quotaBytes).toBeGreaterThan(0);
   });
 

@@ -122,12 +122,12 @@ describe('requireOwnership', () => {
 });
 
 describe('requireJobOwnership', () => {
-  it('returns 404 when job does not exist', () => {
+  it('returns 404 when neither a live nor a recorded job exists', async () => {
     const req = mockReq({ id: 'user_a', role: 'registered' }, { jobId: 'missing' });
     const res = mockRes();
     const next = vi.fn();
 
-    requireJobOwnership(req, res, next);
+    await requireJobOwnership(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(next).not.toHaveBeenCalled();

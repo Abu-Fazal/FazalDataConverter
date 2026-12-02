@@ -1,20 +1,54 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
+import { assertEnvironment, validateEnvironment } from './environment.validation.js';
 
 // backend/.env (workspace cwd) wins; the repo-root .env fills any missing keys.
 dotenv.config();
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 dotenv.config({ path: path.join(repoRoot, '.env') });
 
-export const config = {
-  env: process.env.NODE_ENV || 'development',
-  port: parseInt(process.env.PORT, 10) || 5000,
-  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
-  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
-  maxFileSizeBytes: parseInt(process.env.MAX_FILE_SIZE_BYTES, 10) || 52428800, // Strictly 50 MB
-  jobTimeoutSeconds: parseInt(process.env.JOB_TIMEOUT_SECONDS, 10) || 60,
+const { env, issues, isProduction } = validateEnvironment(process.env);
+
+const config = {
+  env: env.NODE_ENV,
+  isProduction,
+  isTest: env.NODE_ENV === 'test',
+  port: env.PORT,
+  frontendUrl: env.FRONTEND_URL,
+  corsOrigin: env.CORS_ORIGIN,
+  maxFileSizeBytes: env.MAX_FILE_SIZE_BYTES,
+  jobTimeoutSeconds: env.JOB_TIMEOUT_SECONDS,
   tempStoragePath:
-    process.env.TEMP_STORAGE_PATH ||
-    (process.env.VERCEL ? '/tmp/fazal-storage' : './backend/storage/temp'),
+    env.TEMP_STORAGE_PATH ||
+    (env.VERCEL ? '/tmp/fazal-storage' : './backend/storage/temp'),
+  mongoUri: env.MONGODB_URI || null,
+  sessionSecret:
+    env.SESSION_SECRET || 'fallback_development_session_secret_32_chars_long',
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID || '',
+    clientSecret: env.GOOGLE_CLIENT_SECRET || '',
+    callbackUrl: env.GOOGLE_CALLBACK_URL || '',
+  },
+  admin: {
+    email: env.ADMIN_EMAIL || '',
+    passwordHash: env.ADMIN_PASSWORD_HASH || '',
+  },
+  r2: {
+    accountId: env.R2_ACCOUNT_ID || '',
+    accessKeyId: env.R2_ACCESS_KEY_ID || '',
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY || '',
+    bucketName: env.R2_BUCKET_NAME || 'fazaldataconverter-storage',
+    publicDomain: env.R2_PUBLIC_DOMAIN || 'https://storage.fazaldataconverter.com',
+  },
+  issues,
 };
+
+Object.freeze(config);
+
+/** Call from the real entry points before serving traffic. */
+export function assertBootEnvironment() {
+  assertEnvironment({ env: config.env, issues: config.issues });
+}
+
+export { config };
