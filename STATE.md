@@ -548,6 +548,7 @@ Rule: one chunk at a time; mark `[x]` here only after its DoD test passes.
 
 ## Handover Notes for Next Agent
 
+- **Owner working rules (2026-12-02, in force until Phase 9 completes):** no hallucination (verify against code/docs, never invent status); do not lose context (persist progress in this file); break every big task into small chunks and work one chunk at a time; no retry loops (diagnose after two failures, then ask); code quality per `RULES.md`; after every chunk: implement → test → update `STATE.md` → report.
 - **Source of Truth:** Read `PRD.md`, `TRD.md`, and `RULES.md` before coding.
 - **Strict Guardrails:** No Git execution, no DB drop, no file deletion without permission, Inter font only, 50 MB cap, no macro/script execution, no new dependencies without approval.
 - **Rule:** Only work on ONE subtask at a time. After completion, mark `[x]` here and test before proceeding.
