@@ -33,8 +33,10 @@ export default {
       '@': path.join(root, 'frontend', 'src'),
       supertest: resolveWorkspaceDependency('supertest'),
       exceljs: resolveWorkspaceDependency('exceljs'),
+      xlsx: resolveWorkspaceDependency('xlsx'),
       express: resolveWorkspaceDependency('express'),
       bcrypt: resolveWorkspaceDependency('bcrypt'),
+      bson: resolveWorkspaceDependency('bson'),
     },
   },
   test: {

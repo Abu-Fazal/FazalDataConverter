@@ -22,8 +22,8 @@ function estimateSeconds(bytes) {
 }
 
 /**
- * Explicit consent gate for eligible client-side fallback processing
- * (PRD §9.1, TRD §7.14).
+ * Explicit consent gate for eligible client-side browser processing
+ * (PRD §6.8, §9.1, TRD §7.14).
  */
 export function BrowserFallbackConsent({ open, onOpenChange, file, eligibility, onGrant, onDeny, busy = false }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -50,10 +50,10 @@ export function BrowserFallbackConsent({ open, onOpenChange, file, eligibility, 
             <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
             CONV-03 • Offline Pipeline
           </div>
-          <DialogTitle>Browser-Based Conversion Fallback</DialogTitle>
+          <DialogTitle>Browser-Based Conversion</DialogTitle>
           <DialogDescription id="fallback-description">
             {file?.name || 'Your file'} • {formatSize(file?.size)}. This conversion will run inside
-            this tab instead of on the server.
+            this tab; nothing is uploaded for this conversion.
           </DialogDescription>
         </DialogHeader>
 
@@ -92,7 +92,7 @@ export function BrowserFallbackConsent({ open, onOpenChange, file, eligibility, 
 
         {!eligibility?.eligible && (
           <p className="rounded-lg border border-error-border bg-error-bg p-3 text-body-sm text-error-text">
-            {eligibility?.reason || 'This file is not eligible for browser fallback.'}
+            {eligibility?.reason || 'This file is not eligible for browser processing.'}
           </p>
         )}
 

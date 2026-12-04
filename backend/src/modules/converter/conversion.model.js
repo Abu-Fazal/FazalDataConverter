@@ -52,6 +52,31 @@ const conversionJobSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    // Durable run state so a restart can serve the last known progress/stage
+    // and reconcile jobs that were orphaned mid-flight (P5.1).
+    progress: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: 0,
+    },
+    stage: {
+      type: String,
+      default: 'Queued',
+      trim: true,
+    },
+    startedAt: {
+      type: Date,
+      default: null,
+    },
+    finishedAt: {
+      type: Date,
+      default: null,
+    },
+    lastHeartbeatAt: {
+      type: Date,
+      default: null,
+    },
     r2OriginalKey: {
       type: String,
       default: null,
@@ -84,6 +109,13 @@ const conversionJobSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    // Client-supplied Idempotency-Key for POST /jobs (P5.2). Unique per owner,
+    // so a duplicated request can be replayed instead of converted twice.
+    idempotencyKey: {
+      type: String,
+      default: null,
+      trim: true,
+    },
     originalDeletedAt: {
       type: Date,
       default: null,
@@ -101,7 +133,12 @@ const conversionJobSchema = new mongoose.Schema(
 
 conversionJobSchema.index({ userId: 1, createdAt: -1 });
 conversionJobSchema.index({ userId: 1, status: 1, createdAt: -1 });
+conversionJobSchema.index({ status: 1, lastHeartbeatAt: 1 });
 conversionJobSchema.index({ createdAt: -1 });
+conversionJobSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
 
 export const ConversionJob =
   mongoose.models.ConversionJob || mongoose.model('ConversionJob', conversionJobSchema);

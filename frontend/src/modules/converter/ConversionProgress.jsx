@@ -527,13 +527,18 @@ export function ConversionProgress() {
             />
           </m.section>
 
-          {result?.verification && (
+          {result?.verification?.verified === true && (
             <div className="flex flex-col gap-2 rounded-2xl border border-success-border bg-gradient-to-r from-success-bg to-accent-cyan/10 p-4 sm:flex-row sm:items-center">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-success-text" aria-hidden="true" />
               <p className="flex-1 text-body-sm text-success-text">
                 Output verification passed with {result.verification.coveragePct}% coverage across{' '}
-                {result.verification.checks?.length || 0} checks. Integrity score:{' '}
-                <span className="font-semibold">{result.integrityScore ?? 100}%</span>.
+                {result.verification.totalElements ?? result.verification.checks?.length ?? 0} compared elements.
+                Integrity score: <span className="font-semibold">{result.integrityScore ?? 100}%</span>.
+                {result.verification.unsupported?.length > 0 && (
+                  <span className="text-success-text/80">
+                    {' '}· {result.verification.unsupported.length} unsupported feature(s) reported.
+                  </span>
+                )}
               </p>
               {(counts.recoverable > 0 || counts.warnings > 0 || counts.fatal > 0) && (
                 <Button variant="outline" size="small" onClick={() => navigate(`/converter/error/${jobId}`)}>
@@ -541,6 +546,26 @@ export function ConversionProgress() {
                   Review validation report
                 </Button>
               )}
+            </div>
+          )}
+
+          {result?.verification && result.verification.verified !== true && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-error-border bg-error-bg p-4 sm:flex-row sm:items-start">
+              <XCircle className="h-5 w-5 shrink-0 text-error-text" aria-hidden="true" />
+              <div className="flex-1">
+                <p className="text-body-sm font-semibold text-error-text">
+                  Output verification did not pass ({result.verification.coveragePct ?? 0}% coverage).
+                </p>
+                {result.verification.errors?.length > 0 && (
+                  <p className="mt-1 break-words text-body-sm text-error-text">
+                    {result.verification.errors.slice(0, 3).join(' · ')}
+                  </p>
+                )}
+              </div>
+              <Button variant="outline" size="small" onClick={() => navigate(`/converter/error/${jobId}`)}>
+                <FileWarning className="mr-2 h-4 w-4" aria-hidden="true" />
+                Open report
+              </Button>
             </div>
           )}
 

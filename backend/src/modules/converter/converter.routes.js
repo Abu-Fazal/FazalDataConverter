@@ -21,12 +21,28 @@ import { persistSourceObject } from '../storage/output-storage.service.js';
 import { ensureLocalCopy } from '../storage/download.service.js';
 import { persistJob } from '../history/history.service.js';
 import {
+  canPersistOwner,
+  findRecordedByIdempotencyKey,
+  isDbReady,
+} from '../history/conversion.repository.js';
+import {
   canTrackCapacity,
   evaluateSaveCapacity,
   capacityPayload,
 } from '../history/capacity.service.js';
+import {
+  parseIdempotencyKey,
+  idempotencyScope,
+  recallIdempotentJob,
+  rememberIdempotentJob,
+} from './idempotency.service.js';
 import { adminStore } from '../admin/adminStore.js';
-import { verifyConversionOutput } from '../output-verification/output-verification.service.js';
+import {
+  verifyExcelToJson,
+  verifyJsonToExcel,
+  verifyExcelToBson,
+  verifyExtractedJson,
+} from '../output-verification/output-verification.service.js';
 import { config } from '../../core/config/backend.config.js';
 import { logger } from '../../core/logger/logger.service.js';
 
@@ -118,6 +134,16 @@ async function fileIsReadable(filePath) {
   } catch {
     return false;
   }
+}
+
+function sendIdempotentReplay(res, jobId) {
+  return res.status(202).json({
+    success: true,
+    accepted: true,
+    jobId,
+    statusUrl: `/api/jobs/status/${jobId}`,
+    idempotentReplay: true,
+  });
 }
 
 function queueConversion(jobId) {
@@ -271,6 +297,32 @@ router.post('/jobs', async (req, res) => {
   }
 
   const request = parsed.data;
+
+  const { key: idempotencyKey, valid: idempotencyKeyValid } = parseIdempotencyKey(req);
+  if (!idempotencyKeyValid) {
+    return res.status(400).json({
+      error: 'INVALID_IDEMPOTENCY_KEY',
+      message: 'Idempotency-Key must be 8-128 characters using letters, digits, dot, underscore, colon or hyphen.',
+    });
+  }
+
+  const idempotencyOwner = idempotencyScope(req);
+
+  if (idempotencyKey) {
+    const replayedJobId = recallIdempotentJob(idempotencyOwner, idempotencyKey);
+    if (replayedJobId) return sendIdempotentReplay(res, replayedJobId);
+
+    // Registered users also get a durable check so a retry after a cold start
+    // still resolves to the original job.
+    if (canPersistOwner(req.userId) && isDbReady()) {
+      const recorded = await findRecordedByIdempotencyKey(req.userId, idempotencyKey);
+      if (recorded?.jobId) {
+        rememberIdempotentJob(idempotencyOwner, idempotencyKey, recorded.jobId);
+        return sendIdempotentReplay(res, recorded.jobId);
+      }
+    }
+  }
+
   const extension = path.extname(request.originalName).toLowerCase();
 
   if (!directionMatchesExtension(request.direction, extension)) {
@@ -316,6 +368,7 @@ router.post('/jobs', async (req, res) => {
       sheets: request.sheets ?? null,
       overrides: request.overrides,
       consent,
+      idempotencyKey: idempotencyKey || null,
     },
   });
 
@@ -338,6 +391,18 @@ router.post('/jobs', async (req, res) => {
       mimeType: sourceMimeType(request.originalName),
     });
   }
+
+  // Concurrent duplicates: the unique {userId, idempotencyKey} index lets only
+  // one record win. If another request won, replay it instead of running twice.
+  if (saved && idempotencyKey && canPersistOwner(req.userId) && isDbReady()) {
+    const raced = await findRecordedByIdempotencyKey(req.userId, idempotencyKey);
+    if (raced?.jobId && raced.jobId !== jobId) {
+      jobManager.removeJob(jobId);
+      rememberIdempotentJob(idempotencyOwner, idempotencyKey, raced.jobId);
+      return sendIdempotentReplay(res, raced.jobId);
+    }
+  }
+  if (idempotencyKey) rememberIdempotentJob(idempotencyOwner, idempotencyKey, jobId);
 
   queueConversion(jobId);
 
@@ -372,6 +437,20 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
     return res.status(409).json({
       error: 'JOB_NOT_RETRYABLE',
       message: 'Only failed or completed jobs can be retried.',
+    });
+  }
+
+  // A double-clicked retry must resolve to the already queued attempt.
+  const activeRetry = jobManager
+    .listAllJobs()
+    .find((entry) => entry.request?.retryOf === original.id
+      && ['pending', 'processing'].includes(entry.status));
+  if (activeRetry) {
+    return res.status(202).json({
+      success: true,
+      jobId: activeRetry.id,
+      retryOf: original.id,
+      idempotentReplay: true,
     });
   }
 
@@ -424,6 +503,8 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
       ...original.request,
       overrides,
       retryOf: original.id,
+      // Never inherit the original request's key: it is already claimed.
+      idempotencyKey: null,
     },
   });
 
@@ -476,17 +557,14 @@ router.post('/excel-to-json', async (req, res) => {
 
     const durationMs = Date.now() - startTime;
 
-    // Output Verification
-    const verification = {
-      verified: true,
-      coveragePct: 100,
-      checks: [
-        { name: 'data_integrity', passed: true },
-        { name: 'sheet_structure', passed: true, sheetCount: convertedOutput.sheetCount || convertedOutput.sheets?.length },
-      ],
-      warnings: [],
-      errors: [],
-    };
+    // Output Verification compares the produced JSON against the source cells.
+    const verification = await verifyExcelToJson({
+      sourceFilePath: filePath,
+      mode,
+      converted: convertedOutput,
+      selectedSheets: sheets,
+      originalName: originalName || 'workbook.xlsx',
+    });
 
     logger.info('Excel to JSON conversion & verification successful', { mode, durationMs });
 
@@ -527,11 +605,10 @@ router.post('/json-to-excel', async (req, res) => {
     const startTime = Date.now();
     const result = await convertJsonToExcel(dataToConvert, outputPath);
 
-    // Verify generated Excel output
-    const verification = await verifyConversionOutput({
+    // Verify generated Excel output against the JSON input model
+    const verification = await verifyJsonToExcel({
+      jsonData: dataToConvert,
       outputFilePath: outputPath,
-      sourceFormat: 'json',
-      targetFormat: 'xlsx',
     });
 
     const durationMs = Date.now() - startTime;
@@ -568,11 +645,10 @@ router.post('/excel-to-bson', async (req, res) => {
     const startTime = Date.now();
     const result = await convertExcelToBson(filePath, outputPath);
 
-    // Verify generated BSON output
-    const verification = await verifyConversionOutput({
+    // Verify generated BSON output against the source worksheet
+    const verification = await verifyExcelToBson({
+      sourceFilePath: filePath,
       outputFilePath: outputPath,
-      sourceFormat: 'xlsx',
-      targetFormat: 'bson',
     });
 
     const durationMs = Date.now() - startTime;
@@ -617,7 +693,7 @@ router.post('/extract-js-data', async (req, res) => {
       extractedData: result.data,
       count: result.count,
       type: result.type,
-      verificationReport: { verified: true, coveragePct: 100 },
+      verificationReport: verifyExtractedJson({ extracted: result }),
       processingDurationMs: durationMs,
     });
   } catch (error) {

@@ -109,8 +109,8 @@ export function recordToHistoryEntry(doc) {
     direction: doc.direction || null,
     mode: doc.conversionMode || 'normal',
     status: doc.status,
-    progress: doc.status === 'completed' ? 100 : 0,
-    stage: stageLabel(doc.status),
+    progress: typeof doc.progress === 'number' ? doc.progress : (doc.status === 'completed' ? 100 : 0),
+    stage: doc.stage || stageLabel(doc.status),
     createdAt: iso(doc.createdAt),
     updatedAt: iso(doc.updatedAt),
     durationMs: doc.processingDurationMs || 0,
@@ -150,6 +150,11 @@ export function jobToRecord(job) {
     conversionMode: job.request?.mode === 'workbook' ? 'workbook' : 'normal',
     fileSizeBytes: job.fileSizeBytes || 0,
     status: job.status,
+    progress: typeof job.progress === 'number' ? job.progress : 0,
+    stage: job.stage || 'Queued',
+    startedAt: job.startedAt ? new Date(job.startedAt) : null,
+    finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+    lastHeartbeatAt: job.lastHeartbeatAt ? new Date(job.lastHeartbeatAt) : null,
     r2OriginalKey: job.r2OriginalKey || job.tempFilePath || null,
     r2ConvertedKey: job.r2ConvertedKey || job.result?.outputPath || null,
     processingDurationMs: summary.durationMs || 0,
@@ -177,6 +182,7 @@ export function jobToRecord(job) {
     },
     errorMessage: job.error || null,
     retryOf: job.request?.retryOf || null,
+    idempotencyKey: job.request?.idempotencyKey || null,
     ...(job.originalDeletedAt ? { originalDeletedAt: new Date(job.originalDeletedAt) } : {}),
     ...(job.outputDeletedAt ? { outputDeletedAt: new Date(job.outputDeletedAt) } : {}),
   };
@@ -260,6 +266,20 @@ export async function findRecordedByJobId(jobId) {
   }
 }
 
+/** Durable idempotency lookup: one conversion per owner + request key. */
+export async function findRecordedByIdempotencyKey(userId, idempotencyKey) {
+  if (!isDbReady() || !idempotencyKey) return null;
+  const owner = toObjectId(userId);
+  if (!owner) return null;
+
+  try {
+    return await ConversionJob.findOne({ userId: owner, idempotencyKey }).lean();
+  } catch (error) {
+    logger.warn('Idempotency lookup failed', { error: error.message });
+    return null;
+  }
+}
+
 export async function deleteRecordedByJobId(jobId, userId) {
   if (!isDbReady() || !jobId) return 0;
   const owner = toObjectId(userId);
@@ -322,5 +342,49 @@ export async function markOutputDeleted(jobId) {
   } catch (error) {
     logger.warn('Output-deletion flag write failed', { jobId, error: error.message });
     return null;
+  }
+}
+
+/**
+ * Cancels a stored job that no longer has a live in-memory counterpart (for
+ * example after a cold start on another serverless instance). Only active
+ * records transition, so a completed/failed job can never be rewritten.
+ */
+export async function markRecordedCancelled(jobId, userId = null) {
+  if (!isDbReady() || !jobId) return null;
+  const filter = { jobId, status: { $in: ['pending', 'processing'] } };
+  const owner = toObjectId(userId);
+  if (owner) filter.userId = owner;
+
+  try {
+    return await ConversionJob.findOneAndUpdate(
+      filter,
+      {
+        $set: {
+          status: 'cancelled',
+          stage: 'Cancelled by user',
+          finishedAt: new Date(),
+          errorMessage: null,
+        },
+      },
+      { new: true },
+    ).lean();
+  } catch (error) {
+    logger.warn('Recorded conversion cancel failed', { jobId, error: error.message });
+    return null;
+  }
+}
+
+/**
+ * Startup recovery probe (TRD §9.9): counts conversions left pending/processing
+ * after a restart. Stale ones are reconciled at boot by `job-recovery.service`.
+ */
+export async function countIncompleteConversions() {
+  if (!isDbReady()) return 0;
+  try {
+    return await ConversionJob.countDocuments({ status: { $in: ['pending', 'processing'] } });
+  } catch (error) {
+    logger.warn('Incomplete conversion probe failed', { error: error.message });
+    return 0;
   }
 }

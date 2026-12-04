@@ -62,6 +62,8 @@ describe('Excel to JSON (asynchronous job pipeline)', () => {
     const json = JSON.parse(file.body.toString('utf8'));
     expect(json.data.Sheet1).toHaveLength(2);
     expect(json.data.Sheet1[0].Name).toBe('Alpha');
+    expect(json.formulas).toEqual({});
+    expect(json.styles).toEqual({});
 
     const consumed = await agent.get(`/api/jobs/download/${job.body.jobId}`);
     expect([404, 409, 410]).toContain(consumed.status);

@@ -48,9 +48,10 @@ import {
   convertXlsxInBrowser,
   getBrowserFallbackEligibility,
   inspectXlsxInBrowser,
+  resolveFileSizeLimitBytes,
 } from '@/modules/converter/converter.browserFallback.js';
+import { systemApi } from '@/services/system.api.js';
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const CONSENT_KEY = 'fdc-consent';
 const CONSENT_VERSION = '1.0';
 
@@ -181,7 +182,8 @@ export function ConverterPage() {
   const [sheetModalOpen, setSheetModalOpen] = useState(false);
   const [previewSheet, setPreviewSheet] = useState('');
   const [overrides, setOverrides] = useState({});
-  const [engine, setEngine] = useState('server');
+  const [engine, setEngine] = useState('browser');
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState(50);
   const [processing, setProcessing] = useState(false);
   const [hasConsent, setHasConsent] = useState(readStoredConsent);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -190,10 +192,22 @@ export function ConverterPage() {
   const [errorMessage, setErrorMessage] = useState('');
 
   const activeDirection = DIRECTIONS.find((item) => item.id === direction) || DIRECTIONS[0];
+  const fileLimitBytes = useMemo(() => resolveFileSizeLimitBytes(maxFileSizeMb), [maxFileSizeMb]);
   const fallbackEligibility = useMemo(
-    () => getBrowserFallbackEligibility(file, { direction, mode }),
-    [file, direction, mode],
+    () => getBrowserFallbackEligibility(file, { direction, mode, maxFileBytes: fileLimitBytes }),
+    [file, direction, mode, fileLimitBytes],
   );
+
+  useEffect(() => {
+    let active = true;
+    systemApi.getStatus().then((data) => {
+      const mb = Number(data?.maxFileSizeMb);
+      if (active && Number.isFinite(mb) && mb > 0) setMaxFileSizeMb(mb);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const overrideList = useMemo(
     () => Object.entries(overrides).map(([key, value]) => {
@@ -211,14 +225,14 @@ export function ConverterPage() {
   useEffect(() => {
     if (!file || engine !== 'browser' || fallbackEligibility.eligible) return;
     setEngine('server');
-    toast.info('This file is not eligible for browser fallback. Server processing selected.');
+    toast.info('This file is not eligible for browser processing. Server processing selected.');
   }, [file, engine, fallbackEligibility.eligible]);
 
   async function runInspectionLocally(selectedFile) {
     setUploading(true);
     setUploadPct(0);
     try {
-      const data = await inspectXlsxInBrowser(selectedFile, { onProgress: setUploadPct });
+      const data = await inspectXlsxInBrowser(selectedFile, { onProgress: setUploadPct, maxFileBytes: fileLimitBytes });
       setInspected({ ...data, origin: 'browser' });
       setSelectedSheets(data.sheets.map((sheet) => sheet.name));
       setPreviewSheet(data.sheets[0]?.name || '');
@@ -269,8 +283,8 @@ export function ConverterPage() {
       toast.error(`${activeDirection.label} accepts ${activeDirection.accept}.`);
       return;
     }
-    if (selectedFile.size > MAX_FILE_BYTES) {
-      toast.error('The file exceeds the strict 50 MB maximum file size limit.');
+    if (selectedFile.size > fileLimitBytes) {
+      toast.error(`The file exceeds the ${maxFileSizeMb} MB maximum file size limit.`);
       return;
     }
 
@@ -283,7 +297,11 @@ export function ConverterPage() {
     setSheetMode('all');
     setFile(selectedFile);
 
-    const localEligibility = getBrowserFallbackEligibility(selectedFile, { direction, mode });
+    const localEligibility = getBrowserFallbackEligibility(selectedFile, {
+      direction,
+      mode,
+      maxFileBytes: fileLimitBytes,
+    });
     if (engine === 'browser' && localEligibility.eligible) await runInspectionLocally(selectedFile);
     else await uploadAndInspect(selectedFile);
   }
@@ -311,10 +329,6 @@ export function ConverterPage() {
     setOverrides({});
     setErrorMessage('');
 
-    if (engine === 'browser') {
-      setEngine('server');
-    }
-
     if (file && !nextDirection.extensions.includes(extensionOf(file.name))) {
       await clearFile();
       toast.info(`Select a ${nextDirection.accept} file for ${nextDirection.label}.`);
@@ -327,11 +341,11 @@ export function ConverterPage() {
     if (nextEngine === 'browser') {
       if (!file) {
         setEngine('browser');
-        toast.info('Browser fallback selected. Choose an eligible .xlsx file for Normal Data JSON.');
+        toast.info('Browser processing selected. Choose an eligible .xlsx file for Normal Data JSON.');
         return;
       }
       if (!fallbackEligibility.eligible) {
-        toast.error(fallbackEligibility.reason || 'This file is not eligible for browser fallback.');
+        toast.error(fallbackEligibility.reason || 'This file is not eligible for browser processing.');
         return;
       }
 
@@ -398,7 +412,7 @@ export function ConverterPage() {
 
     if (engine === 'browser') {
       if (!fallbackEligibility.eligible) {
-        toast.error(fallbackEligibility.reason || 'Browser fallback is not available for this file.');
+        toast.error(fallbackEligibility.reason || 'Browser processing is not available for this file.');
         return;
       }
       setFallbackOpen(true);
@@ -464,12 +478,15 @@ export function ConverterPage() {
         selectedSheets: sheetMode === 'specific' ? selectedSheets : null,
         overrides: overrideList,
         onProgress: setUploadPct,
+        maxFileBytes: fileLimitBytes,
       });
 
       const payload = JSON.stringify(
         {
           mode: 'normal',
           data: result.data,
+          formulas: result.formulas,
+          styles: result.styles,
           sheetCount: result.sheetCount,
           sheets: result.sheets,
         },
@@ -886,35 +903,6 @@ export function ConverterPage() {
               whileTap={{ scale: 0.98 }}
               transition={{ duration: DURATION.base, ease: EASE }}
               type="button"
-              aria-pressed={engine === 'server'}
-              onClick={() => chooseEngine('server')}
-              className={`rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
-                engine === 'server'
-                  ? 'border-brand-primary bg-gradient-lavender shadow-card'
-                  : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                    engine === 'server' ? 'bg-gradient-brand text-white' : 'bg-surface-secondary text-brand-primary'
-                  }`}
-                >
-                  <Server className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <span className="text-label-lg font-medium text-text-primary">Server processing</span>
-                <Badge variant="processing" className="ml-auto px-2 py-0 text-[10px]">Default</Badge>
-              </div>
-              <p className="mt-2 text-body-sm text-text-muted">
-                Asynchronous job with progress, validation diagnostics and verified output.
-              </p>
-            </m.button>
-
-            <m.button
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.98 }}
-              transition={{ duration: DURATION.base, ease: EASE }}
-              type="button"
               aria-pressed={engine === 'browser'}
               onClick={() => chooseEngine('browser')}
               disabled={Boolean(file) && !fallbackEligibility.eligible}
@@ -932,15 +920,47 @@ export function ConverterPage() {
                 >
                   <Monitor className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span className="text-label-lg font-medium text-text-primary">Browser fallback</span>
-                {fallbackEligibility.eligible && (
-                  <Badge variant="success" className="ml-auto px-2 py-0 text-[10px]">100% private</Badge>
-                )}
+                <span className="text-label-lg font-medium text-text-primary">Browser processing</span>
+                <span className="ml-auto flex items-center gap-1">
+                  <Badge variant="processing" className="px-2 py-0 text-[10px]">Default</Badge>
+                  {fallbackEligibility.eligible && (
+                    <Badge variant="success" className="px-2 py-0 text-[10px]">100% private</Badge>
+                  )}
+                </span>
               </div>
               <p className="mt-2 text-body-sm text-text-muted">
                 {fallbackEligibility.eligible
-                  ? 'Runs locally after explicit consent. Nothing is uploaded for this conversion.'
+                  ? 'Runs locally in this tab after explicit consent. Nothing is uploaded for this conversion.'
                   : fallbackEligibility.reason || 'Requires an eligible .xlsx file and Normal Data JSON mode.'}
+              </p>
+            </m.button>
+
+            <m.button
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              transition={{ duration: DURATION.base, ease: EASE }}
+              type="button"
+              aria-pressed={engine === 'server'}
+              onClick={() => chooseEngine('server')}
+              className={`rounded-xl border p-4 text-left transition-[background-color,border-color,box-shadow] duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary ${
+                engine === 'server'
+                  ? 'border-brand-primary bg-gradient-lavender shadow-card'
+                  : 'border-border-subtle bg-surface-primary hover:border-brand-primary-border hover:shadow-card'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    engine === 'server' ? 'bg-gradient-brand text-white' : 'bg-surface-secondary text-brand-primary'
+                  }`}
+                >
+                  <Server className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="text-label-lg font-medium text-text-primary">Server processing</span>
+                <Badge variant="neutral" className="ml-auto px-2 py-0 text-[10px]">Optional</Badge>
+              </div>
+              <p className="mt-2 text-body-sm text-text-muted">
+                Optional. Asynchronous job with progress, validation diagnostics and verified output.
               </p>
             </m.button>
           </div>
@@ -1202,7 +1222,7 @@ export function ConverterPage() {
         onDeny={() => {
           setFallbackOpen(false);
           setEngine('server');
-          toast.info('Browser fallback denied. Server processing selected.');
+          toast.info('Browser processing declined. Server processing selected.');
         }}
       />
     </div>

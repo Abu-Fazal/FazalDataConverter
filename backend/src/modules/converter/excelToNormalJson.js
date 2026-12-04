@@ -1,5 +1,15 @@
 import xlsx from 'xlsx';
 import { applyCellOverrides } from './cellOverrides.js';
+import { excelReadOptions, readExcelCell } from '../../../../shared/modules/converter/excelDate.js';
+import { extractSheetJsStyle } from '../../../../shared/modules/converter/excelStyle.js';
+
+function collectSidecar(sheetName, address, cell, formulas, styles) {
+  if (!cell) return;
+  const key = `${sheetName}!${address}`;
+  if (cell.f) formulas[key] = cell.f;
+  const style = extractSheetJsStyle(cell);
+  if (style) styles[key] = style;
+}
 
 /**
  * Converts Excel workbook to Normal Data JSON (TRD §7.6.A & PRD §6.2)
@@ -9,20 +19,20 @@ import { applyCellOverrides } from './cellOverrides.js';
  * - Blank headers generated (Column_X)
  * - Fully empty rows skipped
  * - Formula values taken from cached results
+ * - Formulas and styling are exported as sparse `Sheet!A1` sidecar maps
+ *   (PRD §6.3/§6.4/§6.9); an absent entry means null.
  */
 export function convertExcelToNormalJson(filePath, selectedSheets = null, overrides = []) {
-  const workbook = xlsx.readFile(filePath, {
-    cellFormula: true,
-    cellDates: true,
-    cellStyles: true,
-    dense: false,
-  });
+  const workbook = xlsx.readFile(filePath, excelReadOptions());
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
 
   const targetSheetNames = selectedSheets && selectedSheets.length > 0
     ? workbook.SheetNames.filter((name) => selectedSheets.includes(name))
     : workbook.SheetNames;
 
   const result = {};
+  const formulas = {};
+  const styles = {};
 
   for (const sheetName of targetSheetNames) {
     const worksheet = workbook.Sheets[sheetName];
@@ -41,6 +51,7 @@ export function convertExcelToNormalJson(filePath, selectedSheets = null, overri
     for (let C = range.s.c; C <= range.e.c; ++C) {
       const cellAddress = xlsx.utils.encode_cell({ r: range.s.r, c: C });
       const cell = worksheet[cellAddress];
+      collectSidecar(sheetName, cellAddress, cell, formulas, styles);
       let rawHeader = cell && cell.v !== undefined ? String(cell.v).trim() : '';
 
       if (!rawHeader) {
@@ -66,19 +77,13 @@ export function convertExcelToNormalJson(filePath, selectedSheets = null, overri
         const headerKey = headers[C - range.s.c];
         const cellAddress = xlsx.utils.encode_cell({ r: R, c: C });
         const cell = worksheet[cellAddress];
+        collectSidecar(sheetName, cellAddress, cell, formulas, styles);
 
         let value = null;
         if (cell && cell.v !== undefined) {
           isRowEmpty = false;
-          // Format handling: Dates as ISO strings, numbers as numbers, nulls as null
-          if (cell.t === 'd' && cell.v instanceof Date) {
-            value = cell.v.toISOString();
-          } else if (cell.t === 'e') {
-            // Excel cell error: value is null per TRD §7.3
-            value = null;
-          } else {
-            value = cell.v;
-          }
+          // Timezone-free, format-aware dates; Excel errors become null (TRD §7.3/§7.5).
+          value = readExcelCell(cell, { date1904 }).value;
         }
 
         rowObj[headerKey] = value;
@@ -96,6 +101,8 @@ export function convertExcelToNormalJson(filePath, selectedSheets = null, overri
   return {
     mode: 'normal',
     data: result,
+    formulas,
+    styles,
     sheetCount: targetSheetNames.length,
     sheets: targetSheetNames,
   };

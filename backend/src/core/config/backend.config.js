@@ -14,6 +14,7 @@ const config = {
   env: env.NODE_ENV,
   isProduction,
   isTest: env.NODE_ENV === 'test',
+  isServerless: Boolean(env.VERCEL),
   port: env.PORT,
   frontendUrl: env.FRONTEND_URL,
   corsOrigin: env.CORS_ORIGIN,

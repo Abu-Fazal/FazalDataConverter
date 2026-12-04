@@ -17,6 +17,7 @@ import {
   deleteRecordedByJobId,
   markOriginalDeleted,
   markOutputDeleted,
+  markRecordedCancelled,
 } from '../history/conversion.repository.js';
 import {
   HISTORY_DIRECTIONS,
@@ -86,15 +87,16 @@ function recordedStatusPayload(doc) {
   return {
     id: doc.jobId,
     status: doc.status,
-    progress: doc.status === 'completed' ? 100 : 0,
-    stage:
+    progress: typeof doc.progress === 'number' ? doc.progress : (doc.status === 'completed' ? 100 : 0),
+    stage: doc.stage || (
       doc.status === 'completed'
         ? 'Completed'
         : doc.status === 'failed'
           ? 'Failed'
           : doc.status === 'cancelled'
             ? 'Cancelled by user'
-            : 'Queued',
+            : 'Queued'
+    ),
     result: summary.outputFileName
       ? {
           direction: doc.direction,
@@ -323,32 +325,41 @@ router.get('/original/:jobId', identifyUser, requireJobOwnership, async (req, re
  */
 router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
   const { jobId } = req.params;
-  const job = req.job || jobManager.getJob(jobId);
 
-  if (!job) {
-    return res.status(409).json({
-      error: 'JOB_NOT_CANCELLABLE',
-      message: 'This conversion has already finished.',
-    });
-  }
-
-  if (!ACTIVE_STATUSES.includes(job.status)) {
-    return res.status(409).json({
-      error: 'JOB_NOT_CANCELLABLE',
-      message: 'Only queued or in-progress jobs can be cancelled.',
-    });
-  }
-
+  // Atomic transition: whoever wins the race gets the job, everyone else gets
+  // a 409. A job that already completed/failed is never rewritten.
   const cancelledJob = await jobManager.cancelJob(jobId);
-  await persistJob(cancelledJob);
+  if (cancelledJob) {
+    await persistJob(cancelledJob);
+    return res.status(200).json({
+      success: true,
+      message: 'Conversion job has been cancelled and temporary storage purged.',
+      job: {
+        id: cancelledJob.id,
+        status: cancelledJob.status,
+      },
+    });
+  }
 
-  res.status(200).json({
-    success: true,
-    message: 'Conversion job has been cancelled and temporary storage purged.',
-    job: {
-      id: cancelledJob.id,
-      status: cancelledJob.status,
-    },
+  // No live job (another serverless instance, or memory lost): cancel the
+  // stored record if it is still active.
+  const recorded = await markRecordedCancelled(jobId, req.userId);
+  if (recorded) {
+    return res.status(200).json({
+      success: true,
+      message: 'Conversion job has been cancelled.',
+      job: {
+        id: recorded.jobId,
+        status: 'cancelled',
+      },
+    });
+  }
+
+  const current = jobManager.getJob(jobId) || req.recordedConversion;
+  return res.status(409).json({
+    error: 'JOB_NOT_CANCELLABLE',
+    message: 'Only queued or in-progress jobs can be cancelled.',
+    status: current?.status || null,
   });
 });
 

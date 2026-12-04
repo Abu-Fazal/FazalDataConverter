@@ -31,6 +31,9 @@ class JobManager {
       saved: details.saved !== false,
       result: null,
       error: null,
+      startedAt: null,
+      finishedAt: null,
+      lastHeartbeatAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -49,12 +52,14 @@ class JobManager {
 
   updateProgress(jobId, progress, stage) {
     const job = this.jobs.get(jobId);
-    if (!job || job.status === 'cancelled') return;
+    if (!job || job.status === 'cancelled' || job.status === 'completed' || job.status === 'failed') return;
 
     job.status = progress >= 100 ? 'completed' : 'processing';
     job.progress = Math.min(100, Math.max(0, progress));
     if (stage) job.stage = stage;
-    job.updatedAt = new Date().toISOString();
+    if (!job.startedAt) job.startedAt = new Date().toISOString();
+    job.lastHeartbeatAt = new Date().toISOString();
+    job.updatedAt = job.lastHeartbeatAt;
   }
 
   setOriginalObjectKey(jobId, key) {
@@ -75,35 +80,44 @@ class JobManager {
 
   completeJob(jobId, result) {
     const job = this.jobs.get(jobId);
-    if (!job || job.status === 'cancelled') return;
+    if (!job || ['completed', 'failed', 'cancelled'].includes(job.status)) return;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'completed';
     job.progress = 100;
     job.stage = 'Completed';
     job.result = result;
-    job.updatedAt = new Date().toISOString();
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
+    job.updatedAt = finishedAt;
     logger.info('Async job marked complete', { jobId });
   }
 
   failJob(jobId, errorMessage, result = null) {
     const job = this.jobs.get(jobId);
-    if (!job) return;
+    if (!job || ['completed', 'cancelled'].includes(job.status)) return;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'failed';
     job.error = errorMessage;
     job.stage = 'Failed';
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
     if (result !== null) job.result = result;
-    job.updatedAt = new Date().toISOString();
+    job.updatedAt = finishedAt;
     logger.error('Async job failed', { jobId, error: errorMessage });
   }
 
   async cancelJob(jobId) {
     const job = this.jobs.get(jobId);
-    if (!job) return null;
+    if (!job || !['pending', 'processing'].includes(job.status)) return null;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'cancelled';
     job.stage = 'Cancelled by user';
-    job.updatedAt = new Date().toISOString();
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
+    job.updatedAt = finishedAt;
 
     if (job.tempFilePath) {
       await purgeTempFile(job.tempFilePath);
