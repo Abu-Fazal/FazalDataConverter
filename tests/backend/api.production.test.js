@@ -16,6 +16,23 @@ beforeAll(async () => {
   app = await loadApp();
 });
 
+// CSRF protection is always on in production, so state-changing calls must
+// carry the session-issued double-submit token just like the real frontend.
+// The session cookie is marked Secure in production and superagent will not
+// replay it over http, so it is forwarded explicitly.
+async function postWithCsrf(path, body) {
+  const tokenResponse = await request(app)
+    .get('/api/auth/csrf')
+    .set('X-Forwarded-Proto', 'https');
+  expect(tokenResponse.status).toBe(200);
+  return request(app)
+    .post(path)
+    .set('X-Forwarded-Proto', 'https')
+    .set('Cookie', tokenResponse.headers['set-cookie'])
+    .set('X-CSRF-Token', tokenResponse.body.csrfToken)
+    .send(body);
+}
+
 describe('Production boot without optional services', () => {
   it('serves health checks', async () => {
     const response = await request(app).get('/api/health');
@@ -33,9 +50,9 @@ describe('Production boot without optional services', () => {
 
 describe('Simulated Google sign-in is disabled', () => {
   it('returns 503 AUTH_NOT_CONFIGURED instead of creating a mock session', async () => {
-    const response = await request(app)
-      .post('/api/auth/google')
-      .send({ credential: 'any-credential' });
+    const response = await postWithCsrf('/api/auth/google', {
+      credential: 'any-credential',
+    });
 
     expect(response.status).toBe(503);
     expect(response.body.error).toBe('AUTH_NOT_CONFIGURED');
@@ -45,9 +62,10 @@ describe('Simulated Google sign-in is disabled', () => {
 
 describe('Simulated admin sign-in is disabled', () => {
   it('returns 503 ADMIN_AUTH_NOT_CONFIGURED for unset credentials', async () => {
-    const response = await request(app)
-      .post('/api/auth/admin/login')
-      .send({ email: 'admin@example.com', password: 'anything' });
+    const response = await postWithCsrf('/api/auth/admin/login', {
+      email: 'admin@example.com',
+      password: 'anything',
+    });
 
     expect(response.status).toBe(503);
     expect(response.body.error).toBe('ADMIN_AUTH_NOT_CONFIGURED');
@@ -100,9 +118,9 @@ describe('A configured Google client never falls back to the mock identity', () 
     // exercises the real verification branch on the already-loaded app.
     process.env.GOOGLE_CLIENT_ID = '1234567890-realclient.apps.googleusercontent.com';
 
-    const response = await request(app)
-      .post('/api/auth/google')
-      .send({ credential: 'not-a-real-google-id-token' });
+    const response = await postWithCsrf('/api/auth/google', {
+      credential: 'not-a-real-google-id-token',
+    });
 
     process.env.GOOGLE_CLIENT_ID = '';
 

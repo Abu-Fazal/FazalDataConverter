@@ -27,12 +27,12 @@ const conversionJobSchema = new mongoose.Schema(
     },
     targetFormat: {
       type: String,
-      enum: ['json', 'xlsx', 'bson'],
+      enum: ['json', 'xlsx', 'bson', 'zip'],
       required: true,
     },
     direction: {
       type: String,
-      enum: ['excel-json', 'json-excel', 'excel-bson', 'js-extract'],
+      enum: ['excel-json', 'json-excel', 'excel-bson', 'bson-excel', 'js-extract'],
       default: null,
       index: true,
     },

@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  ScrollText,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
@@ -28,6 +29,8 @@ const adminLinks = [
   { name: 'User Management', href: '/admin/users', icon: Users },
   { name: 'Conversion Jobs', href: '/admin/conversions', icon: ArrowLeftRight },
   { name: 'Security Logs', href: '/admin/security', icon: ShieldCheck },
+  { name: 'Audit Trail', href: '/admin/audit', icon: ScrollText },
+  { name: 'Reports', href: '/admin/reports', icon: FileCheck2 },
   { name: 'System Settings', href: '/admin/settings', icon: SlidersHorizontal },
 ];
 

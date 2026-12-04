@@ -2,6 +2,7 @@ import { logger } from '../../core/logger/logger.service.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { countIncompleteConversions } from '../history/conversion.repository.js';
 import { sweepTempStorage } from './cleanup.service.js';
+import { sweepQuarantine } from './quarantine.service.js';
 import {
   TEMP_CLEANUP_INTERVAL_MS,
   TEMP_FILE_MAX_AGE_MS,
@@ -48,12 +49,16 @@ export async function runTempCleanup({
   maxAgeMs = TEMP_FILE_MAX_AGE_MS,
   directory,
 } = {}) {
-  return sweepTempStorage({
+  const summary = await sweepTempStorage({
     ...(directory ? { directory } : {}),
     maxAgeMs,
     protectedPaths: collectProtectedTempPaths(),
     now,
   });
+
+  // Quarantined uploads follow the admin-configured retention window (TRD §12.2).
+  const quarantine = await sweepQuarantine({ now });
+  return { ...summary, quarantine };
 }
 
 /** Boot sweep: the in-memory registry is empty, so only a short grace protects uploads. */

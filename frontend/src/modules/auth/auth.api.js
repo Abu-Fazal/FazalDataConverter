@@ -1,4 +1,5 @@
 import { get, post } from '@/services/api.client.js';
+import { clearCsrfToken } from '@/services/csrf.js';
 import { API_BASE } from '@/config/frontend.config.js';
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
@@ -31,6 +32,7 @@ export const authApi = {
     try {
       const res = await post('/auth/google', { credential: 'dev-mock-credential' });
       if (res?.success && res.user) {
+        clearCsrfToken();
         window.sessionStorage.setItem('fdc-user', JSON.stringify(res.user));
         return { success: true, user: res.user };
       }
@@ -56,9 +58,17 @@ export const authApi = {
     window.sessionStorage.removeItem(RETURN_TO_KEY);
   },
 
+  // Drops the browser-side copies of the session (cached user + CSRF token)
+  // without calling the API; used after a server-side global logout.
+  forgetLocalSession: () => {
+    window.sessionStorage.removeItem('fdc-user');
+    clearCsrfToken();
+  },
+
   adminLogin: async (email, password) => {
     const res = await post('/auth/admin/login', { email, password });
     if (res?.success && res.user) {
+      clearCsrfToken();
       window.sessionStorage.setItem('fdc-user', JSON.stringify(res.user));
       return { success: true, user: res.user };
     }
@@ -81,7 +91,7 @@ export const authApi = {
   },
 
   logout: async () => {
-    window.sessionStorage.removeItem('fdc-user');
+    authApi.forgetLocalSession();
     try {
       await post('/auth/logout');
     } catch {

@@ -35,6 +35,7 @@ export default {
       exceljs: resolveWorkspaceDependency('exceljs'),
       xlsx: resolveWorkspaceDependency('xlsx'),
       express: resolveWorkspaceDependency('express'),
+      'express-session': resolveWorkspaceDependency('express-session'),
       bcrypt: resolveWorkspaceDependency('bcrypt'),
       bson: resolveWorkspaceDependency('bson'),
     },

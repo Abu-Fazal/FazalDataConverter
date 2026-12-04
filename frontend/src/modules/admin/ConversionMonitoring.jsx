@@ -446,6 +446,7 @@ export function AdminConversionsPage() {
                       <option value="excel-json">Excel → JSON</option>
                       <option value="json-excel">JSON → Excel</option>
                       <option value="excel-bson">Excel → BSON</option>
+                      <option value="bson-excel">BSON → Excel</option>
                       <option value="js-extract">JavaScript → JSON</option>
                     </Select>
                   </div>

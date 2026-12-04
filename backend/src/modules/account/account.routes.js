@@ -94,11 +94,12 @@ router.get('/sessions', requireAuth, async (req, res) => {
  * through POST /api/auth/logout instead.
  */
 router.delete('/sessions/:sid', requireAuth, async (req, res) => {
-  const sid = String(req.params.sid || '').trim();
-
-  if (sid.length < 8 || sid.length > 256) {
+  const parsed = z.object({ sid: z.string().trim().min(8).max(256) }).safeParse(req.params);
+  if (!parsed.success) {
     return res.status(400).json({ error: 'INVALID_SESSION_ID', message: 'A valid session ID is required.' });
   }
+
+  const sid = parsed.data.sid;
 
   try {
     await revokeSession(req, sid);
@@ -140,6 +141,38 @@ router.post('/sessions/revoke-others', requireAuth, async (req, res) => {
     return res.status(500).json({
       error: 'REVOKE_FAILED',
       message: 'Other device sessions could not be revoked. Please retry.',
+    });
+  }
+});
+
+/**
+ * POST /api/account/sessions/revoke-all
+ * Global logout (TRD §12.8): signs out every device session for the account,
+ * including the current one, and clears the session cookie.
+ */
+router.post('/sessions/revoke-all', requireAuth, async (req, res) => {
+  try {
+    const { revoked } = await revokeOtherSessions(req);
+    req.session.destroy((error) => {
+      if (error) {
+        logger.error('Global logout failed', { error: error.message });
+        return res.status(500).json({
+          error: 'LOGOUT_FAILED',
+          message: 'Could not sign out of every device. Please retry.',
+        });
+      }
+      res.clearCookie('fdc.sid');
+      return res.status(200).json({
+        success: true,
+        revoked: revoked + 1,
+        message: 'Signed out of every device.',
+      });
+    });
+  } catch (error) {
+    logger.error('Bulk session revocation failed', { error: error.message });
+    return res.status(500).json({
+      error: 'REVOKE_FAILED',
+      message: 'Device sessions could not be revoked. Please retry.',
     });
   }
 });

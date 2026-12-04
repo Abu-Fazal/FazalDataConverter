@@ -31,6 +31,7 @@ export const HISTORY_DIRECTIONS = [
   'excel-json',
   'json-excel',
   'excel-bson',
+  'bson-excel',
   'js-extract',
 ];
 

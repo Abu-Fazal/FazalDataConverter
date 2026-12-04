@@ -3,6 +3,8 @@ import xlsx from 'xlsx';
 import { BSON, ObjectId, Long } from 'bson';
 import { logger } from '../../core/logger/logger.service.js';
 import { applyCellOverrides } from '../converter/cellOverrides.js';
+import { validateBsonSidecar } from '../converter/bsonSidecar.js';
+import { collectLeaves, describeBsonValue, detectBsonSheets } from '../converter/bsonToExcel.js';
 import { excelReadOptions, readExcelCell } from '../../../../shared/modules/converter/excelDate.js';
 import { extractSheetJsStyle } from '../../../../shared/modules/converter/excelStyle.js';
 import {
@@ -503,16 +505,23 @@ function buildExpectedWorkbookFromJson(jsonData) {
         for (const cellDef of rowDef.cells || []) {
           if (!cellDef.address) continue;
           const value = cellDef.value;
-          if (value !== null && value !== undefined) {
-            cells.set(String(cellDef.address).toUpperCase(), {
-              value,
-              formula: cellDef.formula || null,
-            });
-          }
+          const style = cellDef.style || null;
+          const formula = workbookFormula({ f: cellDef.formula });
+          if (value === null && !formula && !style) continue;
+          cells.set(String(cellDef.address).toUpperCase(), {
+            value: value ?? null,
+            type: cellDef.type || 'null',
+            formula,
+            style,
+          });
         }
       }
       return {
         name: sheetDef.name || 'Sheet1',
+        structured: true,
+        visibility: sheetDef.visibility || 'visible',
+        columns: sheetDef.columns || [],
+        rowMetadata: sheetDef.rowMetadata || [],
         cells,
         mergedRanges: (sheetDef.mergedRanges || []).map((range) => String(range).toUpperCase()),
         notes: [],
@@ -544,8 +553,12 @@ function buildExpectedWorkbookFromJson(jsonData) {
   return { sheets: [{ name: 'Data', cells, mergedRanges: [], notes: [] }], notes: [] };
 }
 
-async function readProducedWorkbook(filePath) {
-  const workbook = xlsx.readFile(filePath, { cellDates: true, cellFormula: true });
+async function readProducedWorkbook(filePath, date1904 = false) {
+  const workbook = xlsx.readFile(filePath, excelReadOptions());
+  const metaByName = new Map(
+    (workbook.Workbook?.Sheets || []).map((meta) => [meta.name, meta]),
+  );
+
   return workbook.SheetNames.map((name) => {
     const worksheet = workbook.Sheets[name];
     const cells = new Map();
@@ -555,12 +568,26 @@ async function readProducedWorkbook(filePath) {
         for (let col = range.s.c; col <= range.e.c; col += 1) {
           const address = xlsx.utils.encode_cell({ r: row, c: col });
           const cell = worksheet[address];
-          if (!cell || cell.v === undefined) continue;
-          cells.set(address.toUpperCase(), { value: cell.v, formula: cell.f || null });
+          const style = extractSheetJsStyle(cell);
+          if (!cell || (cell.v === undefined && !cell.f && !style)) continue;
+          const { value, type } = readExcelCell(cell, { date1904 });
+          cells.set(address.toUpperCase(), {
+            value,
+            type: type || 'null',
+            formula: workbookFormula(cell),
+            style,
+          });
         }
       }
     }
-    return { name, cells, mergedRanges: mergeRangesOf(worksheet) };
+    return {
+      name,
+      visibility: workbookVisibility(metaByName, name),
+      columns: workbookColumns(worksheet),
+      rowMetadata: workbookRowMetadata(worksheet),
+      cells,
+      mergedRanges: mergeRangesOf(worksheet),
+    };
   });
 }
 
@@ -576,7 +603,8 @@ export async function verifyJsonToExcel({ jsonData, outputFilePath, sourceFormat
 
   try {
     const expected = buildExpectedWorkbookFromJson(jsonData);
-    const actualSheets = await readProducedWorkbook(outputFilePath);
+    const date1904 = jsonData?.workbook?.dateSystem === '1904';
+    const actualSheets = await readProducedWorkbook(outputFilePath, date1904);
     const actualByName = new Map(actualSheets.map((sheet) => [sheet.name, sheet]));
 
     acc.compare('workbook.sheetNames', expected.sheets.map((sheet) => sheet.name), actualSheets.map((sheet) => sheet.name));
@@ -585,14 +613,44 @@ export async function verifyJsonToExcel({ jsonData, outputFilePath, sourceFormat
     let notes = [...expected.notes];
     for (const sheet of expected.sheets) {
       notes = notes.concat(sheet.notes || []);
-      const actual = actualByName.get(sheet.name) || { cells: new Map(), mergedRanges: [] };
+      const actual = actualByName.get(sheet.name) || {
+        cells: new Map(),
+        mergedRanges: [],
+        columns: [],
+        rowMetadata: [],
+        visibility: 'visible',
+      };
+
+      if (sheet.structured) {
+        acc.compare(`${sheet.name}.visibility`, sheet.visibility, actual.visibility);
+        acc.compare(`${sheet.name}.columns`, sheet.columns, actual.columns || []);
+        acc.compare(`${sheet.name}.rowMetadata`, sheet.rowMetadata, actual.rowMetadata || []);
+      }
+
       acc.compare(`${sheet.name}.cellCount`, sheet.cells.size, actual.cells.size);
 
       for (const [address, expectedCell] of sheet.cells) {
         const actualCell = actual.cells.get(address) || {};
-        acc.compare(`${sheet.name}!${address}.value`, expectedCell.value, actualCell.value);
+
         if (expectedCell.formula) {
           acc.compare(`${sheet.name}!${address}.formula`, expectedCell.formula, actualCell.formula);
+        }
+
+        // ExcelJS cannot write a formula without a cached result, so a null
+        // cached value is recalculated by Excel on open; report the limitation
+        // instead of comparing against the placeholder value.
+        if (expectedCell.formula && expectedCell.value === null) {
+          acc.unsupportedFeature(
+            'formula_without_cached_value',
+            `Cell ${sheet.name}!${address} has a formula with no cached result; Excel recalculates it when the file opens.`,
+          );
+          continue;
+        }
+
+        acc.compare(`${sheet.name}!${address}.value`, expectedCell.value, actualCell.value);
+        if (sheet.structured) {
+          acc.compare(`${sheet.name}!${address}.type`, expectedCell.type, actualCell.type);
+          acc.compare(`${sheet.name}!${address}.style`, expectedCell.style ?? null, actualCell.style ?? null);
         }
       }
 
@@ -747,6 +805,132 @@ export async function verifyExcelToBson({ sourceFilePath, outputFilePath, source
     errors,
   });
   logger.info('Excel to BSON verification complete', {
+    verified: report.verified,
+    coveragePct: report.coveragePct,
+  });
+  return report;
+}
+
+// ---------------------------------------------------------------------------
+// BSON -> Excel
+// ---------------------------------------------------------------------------
+
+async function readSidecarForVerification({ sidecar, sidecarFilePath }) {
+  if (sidecar) return sidecar;
+  if (!sidecarFilePath) return null;
+  return JSON.parse(await fs.readFile(sidecarFilePath, 'utf-8'));
+}
+
+/**
+ * Verifies a BSON -> Excel conversion: the sidecar must validate against the
+ * produced workbook (schema version, conversion ID, workbook hash) and every
+ * source value must match the readable cell written for it.
+ */
+export async function verifyBsonToExcel({
+  sourceFilePath,
+  outputFilePath,
+  sidecar,
+  sidecarFilePath,
+  originalName,
+  expectedConversionId,
+  sourceFormat = 'bson',
+} = {}) {
+  const acc = createVerificationAccumulator();
+  const checks = [];
+  const errors = [];
+  const warnings = [];
+
+  try {
+    const sourceBuffer = await fs.readFile(sourceFilePath);
+    const root = BSON.deserialize(sourceBuffer, { promoteValues: false, promoteBuffers: true, bsonRegExp: true });
+    const expectedSheets = detectBsonSheets(root);
+
+    const workbookBuffer = await fs.readFile(outputFilePath);
+    const metadata = await readSidecarForVerification({ sidecar, sidecarFilePath });
+    if (!metadata) {
+      errors.push('A metadata sidecar is required to verify a BSON to Excel conversion.');
+    } else {
+      const validation = validateBsonSidecar(metadata, {
+        workbookBuffer,
+        expectedConversionId,
+        expectedFileName: originalName,
+      });
+      checks.push({ name: 'bson_sidecar', passed: validation.valid });
+      if (!validation.valid) errors.push(...validation.errors);
+    }
+
+    const workbook = readWorkbook(outputFilePath, { cellDates: false });
+    const sidecarSheets = Array.isArray(metadata?.sheets) ? metadata.sheets : [];
+    acc.compare(
+      'bson.sheetNames',
+      expectedSheets.map((sheet) => sheet.name),
+      workbook.SheetNames,
+    );
+    acc.compare(
+      'bson.sidecarSheetNames',
+      expectedSheets.map((sheet) => sheet.name),
+      sidecarSheets.map((sheet) => sheet.name),
+    );
+
+    for (const { name, documents } of expectedSheets) {
+      const worksheet = workbook.Sheets[name];
+      const matrix = worksheet && worksheet['!ref']
+        ? xlsx.utils.sheet_to_json(worksheet, { header: 1, defval: null, raw: true, blankrows: true })
+        : [];
+      const headers = (matrix[0] || []).map((value) => (value === null ? '' : String(value)));
+      const sheetMeta = sidecarSheets.find((sheet) => sheet.name === name);
+
+      acc.compare(`${name}.columns`, sheetMeta?.columns || [], headers);
+
+      const headerForPath = new Map(
+        Object.entries(sheetMeta?.fields || {})
+          .map(([header, field]) => [JSON.stringify(field?.path), header]),
+      );
+
+      for (let index = 0; index < documents.length; index += 1) {
+        const leaves = collectLeaves(documents[index]);
+        const metaRow = sheetMeta?.rows?.[index];
+        const present = [];
+
+        for (const { path: leafPath, value } of leaves) {
+          const described = describeBsonValue(value);
+          const header = headerForPath.get(JSON.stringify(leafPath)) || leafPath.join('.');
+          const columnIndex = headers.indexOf(header);
+          const actual = columnIndex >= 0 ? matrix[index + 1]?.[columnIndex] ?? null : null;
+
+          acc.compare(`${name}[${index}].${header}`, described.cell, actual);
+          present.push(header);
+
+          if (described.meta) {
+            acc.compare(
+              `${name}[${index}].${header}.type`,
+              described.meta.type,
+              metaRow?.types?.[header]?.type ?? null,
+            );
+          }
+          if (described.warning) {
+            acc.unsupportedFeature(`bson_${described.type}`, described.warning, 1);
+          }
+        }
+
+        if (metaRow) acc.compare(`${name}[${index}].present`, present, metaRow.present || []);
+      }
+
+      if (sheetMeta) acc.compare(`${name}.rowCount`, documents.length, sheetMeta.rows?.length ?? 0);
+    }
+  } catch (error) {
+    errors.push(`Verification process failed: ${error.message}`);
+    logger.error('BSON to Excel verification failed', { error: error.message });
+  }
+
+  const report = buildVerificationReport(acc, {
+    sourceFormat,
+    targetFormat: 'xlsx',
+    checks,
+    warnings,
+    errors,
+  });
+  logger.info('BSON to Excel verification complete', {
     verified: report.verified,
     coveragePct: report.coveragePct,
   });

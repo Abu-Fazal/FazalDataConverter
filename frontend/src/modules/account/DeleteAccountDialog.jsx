@@ -25,6 +25,7 @@ import { Checkbox } from '@/components/ui/checkbox.jsx';
 import { Input } from '@/components/ui/input.jsx';
 import { formatBytes } from '@/modules/history/history.format.js';
 import { accountApi } from '@/modules/account/account.api.js';
+import { authApi } from '@/modules/auth/auth.api.js';
 
 const CONFIRMATION_PHRASE = 'DELETE MY ACCOUNT PERMANENTLY';
 
@@ -93,7 +94,7 @@ export function DeleteAccountDialog({ open, onOpenChange, account, onDeleted }) 
     setError('');
     try {
       await accountApi.deleteAccount(CONFIRMATION_PHRASE, true);
-      window.sessionStorage.removeItem('fdc-user');
+      authApi.forgetLocalSession();
       onOpenChange(false);
       toast.success('Account permanently deleted', {
         description: 'Your profile, history, and stored files have been erased.',

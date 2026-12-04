@@ -30,6 +30,15 @@ import { StaggerItem } from '@/motion/Reveal.jsx';
 import { DURATION, DISTANCE, EASE } from '@/motion/tokens.js';
 import { fadeUp, staggerContainer } from '@/motion/variants.js';
 import { DeleteAccountDialog } from '@/modules/account/DeleteAccountDialog.jsx';
+import { ReportProblemCard } from '@/modules/reports/ReportProblemCard.jsx';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.jsx';
 import { authApi } from '@/modules/auth/auth.api.js';
 import { accountApi } from '@/modules/account/account.api.js';
 import { formatBytes } from '@/modules/history/history.format.js';
@@ -98,6 +107,8 @@ export function AccountPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [signOutAllOpen, setSignOutAllOpen] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [revokingSid, setRevokingSid] = useState('');
   const [revokingOthers, setRevokingOthers] = useState(false);
@@ -148,6 +159,21 @@ export function AccountPage() {
       toast.error(revokeError.message || 'Could not revoke the other device sessions.');
     } finally {
       setRevokingOthers(false);
+    }
+  }
+
+  async function handleSignOutEverywhere() {
+    setSigningOutAll(true);
+    try {
+      await accountApi.revokeAllSessions();
+      authApi.forgetLocalSession();
+      setSignOutAllOpen(false);
+      toast.success('Signed out of every device');
+      navigate('/');
+    } catch (signOutError) {
+      toast.error(signOutError.message || 'Could not sign out of every device.');
+    } finally {
+      setSigningOutAll(false);
     }
   }
 
@@ -421,6 +447,14 @@ export function AccountPage() {
                   )}
                   Sign Out All Other Devices
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setSignOutAllOpen(true)}
+                  disabled={signingOut || revokingOthers || Boolean(revokingSid)}
+                >
+                  <ShieldAlert className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Sign Out Everywhere
+                </Button>
               </div>
 
               <p className="flex items-start gap-2 text-label-sm leading-5 text-text-muted">
@@ -507,6 +541,12 @@ export function AccountPage() {
 
           {!isAdmin ? (
             <StaggerItem variants={fadeUp}>
+              <ReportProblemCard />
+            </StaggerItem>
+          ) : null}
+
+          {!isAdmin ? (
+            <StaggerItem variants={fadeUp}>
               <Card className="border-error-border transition-shadow duration-300 hover:shadow-card-hover">
                 <CardHeader className="gap-2">
                   <span className="flex items-center gap-1.5 text-label-sm uppercase tracking-wider text-error-text">
@@ -531,6 +571,34 @@ export function AccountPage() {
           ) : null}
         </m.div>
       </div>
+
+      <Dialog open={signOutAllOpen} onOpenChange={(next) => !signingOutAll && setSignOutAllOpen(next)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-brand-primary-soft text-brand-primary">
+              <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <DialogTitle className="text-headline-sm">Sign out of every device?</DialogTitle>
+            <DialogDescription>
+              This ends your session on this device and revokes all other active device sessions. You will
+              need to sign in with Google again to continue.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:space-x-0">
+            <Button variant="outline" onClick={() => setSignOutAllOpen(false)} disabled={signingOutAll}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={handleSignOutEverywhere} disabled={signingOutAll}>
+              {signingOutAll ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
+              )}
+              Sign Out Everywhere
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {!isAdmin ? (
         <DeleteAccountDialog

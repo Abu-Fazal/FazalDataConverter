@@ -25,6 +25,17 @@ import {
   setMaintenanceMode,
   suspendUser,
 } from './admin.service.js';
+import {
+  getAdminReport,
+  getAdminReports,
+  setReportStatus,
+} from '../reports/report.service.js';
+import {
+  AUDIT_ACTION_TYPES,
+  listAuditLogs,
+  recordAudit,
+} from './admin-audit.repository.js';
+import { revokeUserSessions } from '../auth/auth.service.js';
 
 const router = express.Router();
 
@@ -38,11 +49,49 @@ function auditContext(req) {
   };
 }
 
+function audit(req, actionType, { resourceType = null, resourceId = null, metadata = {}, outcome = 'success' } = {}) {
+  const context = auditContext(req);
+  return recordAudit({
+    actionType,
+    adminEmail: context.actorEmail,
+    sourceIp: context.sourceIp,
+    resourceType,
+    resourceId: resourceId != null ? String(resourceId) : null,
+    metadata,
+    outcome,
+  });
+}
+
 function dateStamp() {
   return new Date().toISOString().slice(0, 10);
 }
 
 const userIdSchema = z.string().trim().min(3).max(64);
+const userParamsSchema = z.object({ userId: userIdSchema });
+const jobParamsSchema = z.object({ jobId: z.string().trim().min(3).max(128) });
+
+const reportParamsSchema = z.object({ reportId: z.string().trim().min(1).max(80) });
+
+const reportFiltersSchema = z.object({
+  status: z.enum(['all', 'open', 'in_review', 'resolved', 'dismissed']).optional().default('all'),
+  page: z.coerce.number().int().min(1).max(10000).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
+
+const reportUpdateSchema = z.object({
+  status: z.enum(['open', 'in_review', 'resolved', 'dismissed']),
+  adminNotes: z.string().trim().max(2000).optional(),
+});
+
+const auditFiltersSchema = z.object({
+  actionType: z
+    .enum(AUDIT_ACTION_TYPES.map((action) => action.id))
+    .optional()
+    .default('all'),
+  range: z.enum(['all', '24h', '7d', '30d']).optional().default('all'),
+  page: z.coerce.number().int().min(1).max(10000).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
+});
 
 const userFiltersSchema = z.object({
   query: z.string().trim().max(120).optional().default(''),
@@ -58,7 +107,7 @@ const conversionFiltersSchema = z.object({
     .enum(['all', 'active', 'pending', 'processing', 'completed', 'failed', 'cancelled'])
     .optional()
     .default('all'),
-  direction: z.enum(['all', 'excel-json', 'json-excel', 'excel-bson', 'js-extract']).optional().default('all'),
+  direction: z.enum(['all', 'excel-json', 'json-excel', 'excel-bson', 'bson-excel', 'js-extract']).optional().default('all'),
   range: z.enum(['all', '24h', '7d', '30d']).optional().default('all'),
 });
 
@@ -154,6 +203,7 @@ router.get('/users/export', async (req, res) => {
   const users = await listUsers(parsed.data);
   const { headers, data } = buildUsersCsv(users);
   recordExport('USER_EXPORTED', { count: users.length, filters: parsed.data }, auditContext(req));
+  await audit(req, 'USER_EXPORTED', { resourceType: 'user', metadata: { count: users.length, filters: parsed.data } });
   sendCsv(res, `fazal-users-${dateStamp()}.csv`, headers, data);
 });
 
@@ -162,7 +212,10 @@ router.get('/users/export', async (req, res) => {
  * Metadata detail for one user — never file contents (PRD §8.2).
  */
 router.get('/users/:userId', async (req, res) => {
-  const detail = await getUserDetail(req.params.userId);
+  const params = userParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
+  const detail = await getUserDetail(params.data.userId);
   if (!detail) {
     return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No user matches this identifier.' });
   }
@@ -174,12 +227,15 @@ router.get('/users/:userId', async (req, res) => {
  * Suspends a registered user; their session is rejected on the next request.
  */
 router.post('/users/:userId/suspend', async (req, res) => {
+  const params = userParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
   const parsed = z
     .object({ reason: z.string().trim().max(280).optional() })
     .safeParse(req.body ?? {});
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
-  const result = await suspendUser(req.params.userId, {
+  const result = await suspendUser(params.data.userId, {
     reason: parsed.data.reason,
     ...auditContext(req),
   });
@@ -193,10 +249,23 @@ router.post('/users/:userId/suspend', async (req, res) => {
     return res.status(500).json({ error: 'UPDATE_FAILED', message: 'Account suspension could not be completed. Please retry.' });
   }
 
+  // Suspend means signed out everywhere: destroy every stored session for the
+  // account so already-open devices lose access immediately (TRD §11.4).
+  const { revoked } = await revokeUserSessions(req.sessionStore, {
+    email: result.user?.email || null,
+  });
+
+  await audit(req, 'USER_SUSPENDED', {
+    resourceType: 'user',
+    resourceId: params.data.userId,
+    metadata: { reason: parsed.data.reason || null, changed: result.changed, revokedSessions: revoked },
+  });
+
   res.status(200).json({
     success: true,
     user: result.user,
     changed: result.changed,
+    revokedSessions: revoked,
     message: result.changed ? 'User account suspended.' : 'User was already suspended.',
   });
 });
@@ -205,7 +274,10 @@ router.post('/users/:userId/suspend', async (req, res) => {
  * POST /api/admin/users/:userId/reactivate
  */
 router.post('/users/:userId/reactivate', async (req, res) => {
-  const result = await reactivateUser(req.params.userId, auditContext(req));
+  const params = userParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
+  const result = await reactivateUser(params.data.userId, auditContext(req));
   if (result.error === 'USER_NOT_FOUND') {
     return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No user matches this identifier.' });
   }
@@ -215,6 +287,12 @@ router.post('/users/:userId/reactivate', async (req, res) => {
   if (result.error === 'UPDATE_FAILED') {
     return res.status(500).json({ error: 'UPDATE_FAILED', message: 'Account reactivation could not be completed. Please retry.' });
   }
+
+  await audit(req, 'USER_REACTIVATED', {
+    resourceType: 'user',
+    resourceId: params.data.userId,
+    metadata: { changed: result.changed },
+  });
 
   res.status(200).json({
     success: true,
@@ -229,6 +307,9 @@ router.post('/users/:userId/reactivate', async (req, res) => {
  * Permanently removes the account and stored data after explicit confirmation (PRD §8.2).
  */
 router.delete('/users/:userId', async (req, res) => {
+  const params = userParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
   const parsed = z.object({ confirmation: z.string().trim().max(32) }).safeParse(req.body ?? {});
   if (!parsed.success || parsed.data.confirmation !== 'DELETE') {
     return res.status(400).json({
@@ -237,7 +318,7 @@ router.delete('/users/:userId', async (req, res) => {
     });
   }
 
-  const result = await deleteUser(req.params.userId, auditContext(req));
+  const result = await deleteUser(params.data.userId, auditContext(req));
   if (result.error === 'USER_NOT_FOUND') {
     return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No user matches this identifier.' });
   }
@@ -247,6 +328,12 @@ router.delete('/users/:userId', async (req, res) => {
   if (result.error === 'DELETION_FAILED') {
     return res.status(500).json({ error: 'DELETION_FAILED', message: 'Account deletion could not be completed. Please retry.' });
   }
+
+  await audit(req, 'USER_DELETED', {
+    resourceType: 'user',
+    resourceId: params.data.userId,
+    metadata: { removedJobs: result.removedJobs, purgedFiles: result.purgedFiles },
+  });
 
   res.status(200).json({
     success: true,
@@ -285,6 +372,7 @@ router.get('/conversions/export', async (req, res) => {
   const jobs = await listConversions(parsed.data);
   const { headers, data } = buildConversionsCsv(jobs);
   recordExport('JOBS_EXPORTED', { count: jobs.length, filters: parsed.data }, auditContext(req));
+  await audit(req, 'JOBS_EXPORTED', { resourceType: 'conversion', metadata: { count: jobs.length, filters: parsed.data } });
   sendCsv(res, `fazal-conversions-${dateStamp()}.csv`, headers, data);
 });
 
@@ -293,7 +381,10 @@ router.get('/conversions/export', async (req, res) => {
  * Full metadata + validation diagnostics for one job.
  */
 router.get('/conversions/:jobId', async (req, res) => {
-  const detail = await getConversionDetail(req.params.jobId);
+  const params = jobParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
+  const detail = await getConversionDetail(params.data.jobId);
   if (!detail) {
     return res.status(404).json({ error: 'JOB_NOT_FOUND', message: 'No conversion job matches this identifier.' });
   }
@@ -342,14 +433,86 @@ router.get('/logs/security', (req, res) => {
  * GET /api/admin/logs/security/export
  * CSV export of the filtered ledger; the export itself is audited (PRD §3.8).
  */
-router.get('/logs/security/export', (req, res) => {
+router.get('/logs/security/export', async (req, res) => {
   const parsed = securityFiltersSchema.safeParse(req.query);
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
   const report = getSecurityLogs(parsed.data);
   const { headers, data } = buildSecurityCsv(report.logs);
   recordExport('SECURITY_LOG_EXPORTED', { count: report.logs.length, filters: parsed.data }, auditContext(req));
+  await audit(req, 'SECURITY_LOG_EXPORTED', { resourceType: 'security_log', metadata: { count: report.logs.length, filters: parsed.data } });
   sendCsv(res, `fazal-security-logs-${dateStamp()}.csv`, headers, data);
+});
+
+/**
+ * GET /api/admin/logs/admin
+ * Append-only audit trail of sensitive admin actions (TRD §9.3.7, §10.7.F).
+ */
+router.get('/logs/admin', async (req, res) => {
+  const parsed = auditFiltersSchema.safeParse(req.query);
+  if (!parsed.success) return invalid(res, parsed.error.issues);
+
+  const result = await listAuditLogs(parsed.data);
+  res.status(200).json({
+    success: true,
+    data: result.items,
+    total: result.total,
+    page: result.page,
+    pageSize: result.pageSize,
+    actionTypes: AUDIT_ACTION_TYPES,
+    filters: parsed.data,
+  });
+});
+
+/**
+ * GET /api/admin/reports
+ * User-submitted issue triage list with status filter + paging (PRD §8.4).
+ */
+router.get('/reports', async (req, res) => {
+  const parsed = reportFiltersSchema.safeParse(req.query);
+  if (!parsed.success) return invalid(res, parsed.error.issues);
+
+  const result = await getAdminReports(parsed.data);
+  res.status(200).json({ success: true, data: result });
+});
+
+/**
+ * GET /api/admin/reports/:reportId
+ * Full report detail for the triage drawer.
+ */
+router.get('/reports/:reportId', async (req, res) => {
+  const parsed = reportParamsSchema.safeParse(req.params);
+  if (!parsed.success) return invalid(res, parsed.error.issues);
+
+  const report = await getAdminReport(parsed.data.reportId);
+  if (!report) return res.status(404).json({ error: 'REPORT_NOT_FOUND', message: 'Report not found.' });
+  res.status(200).json({ success: true, data: report });
+});
+
+/**
+ * PATCH /api/admin/reports/:reportId
+ * Updates the triage status and optional admin notes (TRD §10.7.E).
+ */
+router.patch('/reports/:reportId', async (req, res) => {
+  const params = reportParamsSchema.safeParse(req.params);
+  if (!params.success) return invalid(res, params.error.issues);
+
+  const body = reportUpdateSchema.safeParse(req.body);
+  if (!body.success) return invalid(res, body.error.issues);
+
+  const report = await setReportStatus(params.data.reportId, {
+    status: body.data.status,
+    adminNotes: body.data.adminNotes ?? null,
+  });
+  if (!report) return res.status(404).json({ error: 'REPORT_NOT_FOUND', message: 'Report not found.' });
+
+  await audit(req, 'REPORT_STATUS_UPDATED', {
+    resourceType: 'report',
+    resourceId: params.data.reportId,
+    metadata: { status: body.data.status, hasNotes: Boolean(body.data.adminNotes) },
+  });
+
+  res.status(200).json({ success: true, data: report });
 });
 
 /**
@@ -369,6 +532,13 @@ router.put('/config', async (req, res) => {
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
   const result = await saveConfig(parsed.data, auditContext(req));
+  await audit(req, 'CONFIG_UPDATED', {
+    resourceType: 'config',
+    metadata: {
+      maintenanceMode: parsed.data.maintenanceMode,
+      maxFileSizeMb: parsed.data.maxFileSizeMb,
+    },
+  });
   res.status(200).json({
     success: true,
     data: result,
@@ -391,6 +561,10 @@ router.post('/config/maintenance', async (req, res) => {
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
   const result = await setMaintenanceMode(parsed.data, auditContext(req));
+  await audit(req, 'MAINTENANCE_TOGGLED', {
+    resourceType: 'config',
+    metadata: { enabled: parsed.data.enabled, message: parsed.data.message ?? null },
+  });
   res.status(200).json({
     success: true,
     data: result,
@@ -407,6 +581,7 @@ router.post('/config/reset', async (req, res) => {
   if (!parsed.success) return invalid(res, parsed.error.issues);
 
   const result = await resetConfig(auditContext(req));
+  await audit(req, 'CONFIG_RESET', { resourceType: 'config' });
   res.status(200).json({
     success: true,
     data: result,

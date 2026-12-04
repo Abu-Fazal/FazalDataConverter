@@ -8,6 +8,7 @@ import {
   verifyExcelToJson,
   verifyJsonToExcel,
   verifyExcelToBson,
+  verifyBsonToExcel,
   verifyExtractedJson,
 } from '../output-verification/output-verification.service.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
@@ -21,6 +22,8 @@ import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
 import { convertExcelToBson } from './excelToBson.js';
+import { convertBsonToExcel } from './bsonToExcel.js';
+import { buildStoreZip } from './zipArchive.js';
 import { extractStaticJsData } from './jsStaticExtractor.js';
 import { validateWorkbook, validateJsonInput } from './validationEngine.js';
 
@@ -245,6 +248,69 @@ async function runExcelBsonJob(job, request, startedAt, validation) {
   };
 }
 
+async function runBsonExcelJob(job, request, startedAt, validation) {
+  const tempDir = path.resolve(config.tempStoragePath);
+  const xlsxPath = path.join(tempDir, `bson-excel-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.xlsx`);
+  const exportBase = baseName(job.originalFileName);
+  const workbookFileName = `${exportBase}.xlsx`;
+  const sidecarFileName = `${exportBase}.metadata.json`;
+
+  await advance(job.id, 55, 'Writing Excel workbook');
+  const converted = await convertBsonToExcel(job.tempFilePath, xlsxPath, {
+    originalFilename: job.originalFileName,
+    workbookFileName,
+  });
+
+  await advance(job.id, 70, 'Packaging workbook and metadata');
+  const workbookBuffer = await fs.readFile(xlsxPath);
+  const sidecarBuffer = Buffer.from(JSON.stringify(converted.sidecar, null, 2), 'utf-8');
+  const zipBuffer = buildStoreZip([
+    { name: workbookFileName, data: workbookBuffer },
+    { name: sidecarFileName, data: sidecarBuffer },
+  ]);
+  const zipPath = path.join(tempDir, `bson-excel-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.zip`);
+  await fs.writeFile(zipPath, zipBuffer);
+
+  await advance(job.id, 80, 'Verifying output');
+  const verification = await verifyBsonToExcel({
+    sourceFilePath: job.tempFilePath,
+    outputFilePath: xlsxPath,
+    sidecar: converted.sidecar,
+    originalName: workbookFileName,
+    expectedConversionId: converted.sidecar.conversionId,
+  });
+
+  await purgeTempFile(xlsxPath);
+  await purgeTempFile(converted.sidecarPath);
+
+  return {
+    summary: {
+      direction: request.direction,
+      mode: request.mode,
+      targetFormat: 'zip',
+      filename: `${exportBase}.zip`,
+      mimeType: 'application/zip',
+      sizeBytes: zipBuffer.length,
+      durationMs: Date.now() - startedAt,
+      sheetCount: converted.sheetCount,
+      sheets: converted.sheets,
+      rowCount: converted.rowCount,
+      cellCount: validation.counts.totalElements,
+      verification,
+      diagnostics: validation.diagnostics,
+      counts: validation.counts,
+      integrityScore: validation.integrityScore,
+      preview: truncatePreview({
+        sheets: converted.sheets,
+        sheetCount: converted.sheetCount,
+        files: [workbookFileName, sidecarFileName],
+      }),
+    },
+    outputPath: zipPath,
+    payload: null,
+  };
+}
+
 async function runJsExtractionJob(job, request, startedAt) {
   const result = await extractStaticJsData(job.tempFilePath, false);
   const payload = JSON.stringify(result.data, null, 2);
@@ -343,6 +409,8 @@ async function executeConversionJob(jobId) {
       output = await runJsonExcelJob(job, request, startedAt, validation);
     } else if (request.direction === 'excel-bson') {
       output = await runExcelBsonJob(job, request, startedAt, validation);
+    } else if (request.direction === 'bson-excel') {
+      output = await runBsonExcelJob(job, request, startedAt, validation);
     } else if (request.direction === 'js-extract') {
       await advance(jobId, 45, 'Extracting static data');
       output = await runJsExtractionJob(job, request, startedAt);

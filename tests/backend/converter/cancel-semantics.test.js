@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import request from 'supertest';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { loadApp } from '../../helpers/api.js';
+import { loadApp, loginMockUser } from '../../helpers/api.js';
 import { xlsxBuffer } from '../../helpers/fixtures.js';
 import { jobManager } from '../../../backend/src/core/queue/queue.manager.js';
 import { runConversionJob } from '../../../backend/src/modules/converter/conversion.worker.js';
@@ -97,7 +97,8 @@ describe('cancel racing an in-flight worker', () => {
 describe('POST /jobs/cancel/:jobId', () => {
   it('never rewrites a completed job', async () => {
     const agent = request.agent(app);
-    const job = createJob();
+    const user = await loginMockUser(agent);
+    const job = createJob({ userId: user.id });
     jobManager.completeJob(job.id, { filename: 'done.json', sizeBytes: 5 });
 
     const response = await agent.post(`/api/jobs/cancel/${job.id}`);
@@ -110,8 +111,9 @@ describe('POST /jobs/cancel/:jobId', () => {
 
   it('resolves concurrent cancels with one success and one 409', async () => {
     const agent = request.agent(app);
+    const user = await loginMockUser(agent);
     const filePath = await writeTemp('double.xlsx', 'buffer');
-    const job = createJob({ tempFilePath: filePath });
+    const job = createJob({ userId: user.id, tempFilePath: filePath });
     jobManager.updateProgress(job.id, 40, 'Converting rows');
 
     const [first, second] = await Promise.all([

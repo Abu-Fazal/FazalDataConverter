@@ -134,6 +134,27 @@ export function excelSerialToParts(serial, { date1904 = false } = {}) {
   };
 }
 
+/**
+ * Inverse of `excelSerialToParts`: builds the serial number for UTC calendar
+ * parts, honouring the workbook date system and the 1900 leap-year bug.
+ * Used when Workbook JSON date/time cells are written back to Excel so the
+ * value stays timezone-free and survives a round-trip unchanged.
+ */
+export function excelPartsToSerial(
+  { year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0 },
+  { date1904 = false } = {},
+) {
+  const utc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const fraction = millisecond / 86400000;
+  if (date1904) {
+    return (utc - Date.UTC(1904, 0, 1)) / 86400000 + fraction;
+  }
+  let serial = (utc - Date.UTC(1899, 11, 31)) / 86400000;
+  // Serial 60 is Excel's fictitious 1900-02-29; later dates shift by one day.
+  if (serial >= 60) serial += 1;
+  return serial + fraction;
+}
+
 function renderParts(parts, kind) {
   const date = `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}`;
   const time = `${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`;

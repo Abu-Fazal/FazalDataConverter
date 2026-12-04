@@ -3,7 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import { requireAuth } from '../../core/middleware/authorization.middleware.js';
-import { identifyUser, requireJobOwnership } from '../../core/middleware/authentication.middleware.js';
+import {
+  denyAdminFileContent,
+  identifyUser,
+  requireJobOwnership,
+} from '../../core/middleware/authentication.middleware.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
 import { purgeTempFile } from '../storage/cleanup.service.js';
@@ -38,6 +42,15 @@ const historyQuerySchema = z.object({
   search: z.string().trim().max(120).optional().default(''),
   sort: z.enum(['newest', 'oldest']).optional().default('newest'),
 });
+
+const jobIdSchema = z.object({ jobId: z.string().trim().min(1).max(200) });
+
+function validateJobId(req, res, next) {
+  if (!jobIdSchema.safeParse(req.params).success) {
+    return res.status(400).json({ error: 'MISSING_JOB_ID', message: 'jobId is required.' });
+  }
+  next();
+}
 
 function publicResult(result) {
   if (!result) return null;
@@ -161,7 +174,7 @@ router.get('/', identifyUser, requireAuth, async (req, res) => {
  * (TRD §7.15). Guests may poll transient jobs from their own session; ownership
  * is enforced server-side, including for stored conversions after a restart.
  */
-router.get('/status/:jobId', identifyUser, requireJobOwnership, (req, res) => {
+router.get('/status/:jobId', identifyUser, validateJobId, requireJobOwnership, (req, res) => {
   const { jobId } = req.params;
   const job = req.job || jobManager.getJob(jobId);
 
@@ -199,7 +212,7 @@ router.get('/status/:jobId', identifyUser, requireJobOwnership, (req, res) => {
  * GET /api/jobs/download/:jobId
  * Streams the converted output only to the job owner (PRD §9.2, TRD §10.13).
  */
-router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
+router.get('/download/:jobId', denyAdminFileContent, identifyUser, validateJobId, requireJobOwnership, async (req, res) => {
   const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {
@@ -273,7 +286,7 @@ router.get('/download/:jobId', identifyUser, requireJobOwnership, async (req, re
  * GET /api/jobs/original/:jobId
  * Streams the stored original upload back to its owner (PRD §7.4).
  */
-router.get('/original/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
+router.get('/original/:jobId', denyAdminFileContent, identifyUser, validateJobId, requireJobOwnership, async (req, res) => {
   const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {
@@ -323,7 +336,7 @@ router.get('/original/:jobId', identifyUser, requireJobOwnership, async (req, re
  * POST /api/jobs/cancel/:jobId
  * Cancels a queued or running job and purges its buffers (PRD §2.3, TRD §10.9).
  */
-router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res) => {
+router.post('/cancel/:jobId', identifyUser, validateJobId, requireJobOwnership, async (req, res) => {
   const { jobId } = req.params;
 
   // Atomic transition: whoever wins the race gets the job, everyone else gets
@@ -367,7 +380,7 @@ router.post('/cancel/:jobId', identifyUser, requireJobOwnership, async (req, res
  * DELETE /api/jobs/:jobId/original
  * Permanently deletes only the stored original file (PRD §7.4).
  */
-router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
+router.delete('/:jobId/original', identifyUser, requireAuth, validateJobId, requireJobOwnership, async (req, res) => {
   const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {
@@ -404,7 +417,7 @@ router.delete('/:jobId/original', identifyUser, requireAuth, requireJobOwnership
  * DELETE /api/jobs/:jobId/output
  * Permanently deletes only the converted output (PRD §7.4).
  */
-router.delete('/:jobId/output', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
+router.delete('/:jobId/output', identifyUser, requireAuth, validateJobId, requireJobOwnership, async (req, res) => {
   const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {
@@ -465,7 +478,7 @@ router.delete('/', identifyUser, requireAuth, async (req, res) => {
  * DELETE /api/jobs/:jobId
  * Deletes one history record. Stored files stay in the vault (PRD §7.3).
  */
-router.delete('/:jobId', identifyUser, requireAuth, requireJobOwnership, async (req, res) => {
+router.delete('/:jobId', identifyUser, requireAuth, validateJobId, requireJobOwnership, async (req, res) => {
   const job = req.job || jobManager.getJob(req.params.jobId);
 
   if (!job) {

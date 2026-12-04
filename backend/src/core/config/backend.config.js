@@ -9,11 +9,33 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 dotenv.config({ path: path.join(repoRoot, '.env') });
 
 const { env, issues, isProduction } = validateEnvironment(process.env);
+const isTest = env.NODE_ENV === 'test';
+
+// CSRF is always on in production; development defaults on (frontend sends the
+// token), tests default off so existing API suites stay token-free and enable
+// it explicitly in the dedicated CSRF tests.
+const csrfProtection =
+  isProduction || env.CSRF_PROTECTION === 'on'
+    ? true
+    : env.CSRF_PROTECTION === 'off'
+      ? false
+      : !isTest;
+
+// Production always rate-limits; tests skip it unless explicitly enabled so
+// the suite can exercise the app without tripping the in-memory store.
+const rateLimitEnabled =
+  isProduction || env.RATE_LIMIT === 'on'
+    ? true
+    : env.RATE_LIMIT === 'off'
+      ? false
+      : !isTest;
 
 const config = {
   env: env.NODE_ENV,
   isProduction,
-  isTest: env.NODE_ENV === 'test',
+  isTest,
+  csrfProtection,
+  rateLimitEnabled,
   isServerless: Boolean(env.VERCEL),
   port: env.PORT,
   frontendUrl: env.FRONTEND_URL,

@@ -78,6 +78,21 @@ export async function workbookFeaturesBuffer() {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
+/** Legacy BIFF8/OLE2 workbook (.xls), built with SheetJS (P3.7). */
+export function legacyXlsBuffer({
+  sheetName = 'Legacy',
+  rows = [
+    ['Name', 'Amount', 'Active'],
+    ['Alpha', 1250, true],
+    ['Beta', 87.5, false],
+  ],
+} = {}) {
+  const sheet = xlsx.utils.aoa_to_sheet(rows);
+  const workbook = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(workbook, sheet, sheetName);
+  return xlsx.write(workbook, { type: 'buffer', bookType: 'biff8' });
+}
+
 export function jsonBuffer(data = [{ id: 1, name: 'Alpha' }, { id: 2, name: 'Beta' }]) {
   return Buffer.from(JSON.stringify(data), 'utf8');
 }

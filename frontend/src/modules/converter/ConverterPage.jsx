@@ -44,6 +44,7 @@ import {
   saveBlob,
   uploadFile,
 } from '@/modules/converter/converter.api.js';
+import { consentApi } from '@/modules/converter/consent.api.js';
 import {
   convertXlsxInBrowser,
   getBrowserFallbackEligibility,
@@ -79,6 +80,14 @@ const DIRECTIONS = [
     icon: FileSpreadsheet,
     extensions: ['xlsx', 'xls', 'xlsm'],
     accept: '.xlsx,.xls,.xlsm',
+  },
+  {
+    id: 'bson-excel',
+    label: 'BSON → Excel',
+    description: 'Workbook + metadata ZIP',
+    icon: Database,
+    extensions: ['bson'],
+    accept: '.bson',
   },
   {
     id: 'js-extract',
@@ -204,6 +213,33 @@ export function ConverterPage() {
       const mb = Number(data?.maxFileSizeMb);
       if (active && Number.isFinite(mb) && mb > 0) setMaxFileSizeMb(mb);
     });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    consentApi
+      .status()
+      .then((response) => {
+        if (!active) return;
+        const status = response?.data;
+        if (!status) return;
+
+        if (status.accepted) {
+          setHasConsent(true);
+          if (typeof window !== 'undefined') {
+            window.localStorage.setItem(
+              CONSENT_KEY,
+              JSON.stringify({ version: status.acceptedVersion || CONSENT_VERSION, acceptedAt: status.acceptedAt }),
+            );
+          }
+        } else if (status.currentVersion && status.currentVersion !== CONSENT_VERSION) {
+          setHasConsent(false);
+        }
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -378,16 +414,25 @@ export function ConverterPage() {
     toast.info('Inline corrections were reset.');
   }
 
-  function acceptConsent() {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(
-        CONSENT_KEY,
-        JSON.stringify({ version: CONSENT_VERSION, acceptedAt: new Date().toISOString() }),
-      );
+  async function acceptConsent() {
+    try {
+      const response = await consentApi.accept(CONSENT_VERSION);
+      const record = response?.data;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          CONSENT_KEY,
+          JSON.stringify({
+            version: record?.acceptedVersion || CONSENT_VERSION,
+            acceptedAt: record?.acceptedAt || new Date().toISOString(),
+          }),
+        );
+      }
+      setHasConsent(true);
+      setConsentOpen(false);
+      runChecked().catch(() => {});
+    } catch (error) {
+      toast.error(error.message || 'Consent could not be recorded. Please try again.');
     }
-    setHasConsent(true);
-    setConsentOpen(false);
-    runChecked().catch(() => {});
   }
 
   async function executeRun() {

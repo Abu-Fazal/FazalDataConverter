@@ -60,6 +60,7 @@ const FORMAT_OPTIONS = [
   { value: 'excel-json', label: 'Excel → JSON' },
   { value: 'json-excel', label: 'JSON → Excel' },
   { value: 'excel-bson', label: 'Excel → BSON' },
+  { value: 'bson-excel', label: 'BSON → Excel' },
   { value: 'js-extract', label: 'Static JS Extraction' },
 ];
 

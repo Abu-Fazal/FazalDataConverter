@@ -95,6 +95,20 @@ export function requireOwnership(getOwnerId) {
 }
 
 /**
+ * Administrators may review conversion metadata but never file contents
+ * (PRD §8.2, P6.1). Apply before ownership checks on content routes.
+ */
+export function denyAdminFileContent(req, res, next) {
+  if (req.userRole === 'admin') {
+    return res.status(403).json({
+      error: 'ADMIN_METADATA_ONLY',
+      message: 'Administrators can review conversion metadata but not file contents.',
+    });
+  }
+  next();
+}
+
+/**
  * Ownership guard for conversion jobs (jobManager) with a durable fallback.
  *
  * - 404 if neither a live job nor a stored conversion exists
@@ -128,8 +142,11 @@ export async function requireJobOwnership(req, res, next) {
     const jobOwnerId = job.userId == null ? null : String(job.userId);
 
     if (jobOwnerId === null) {
-      // Guest-owned transient job: only a guest session may access it
-      if (req.isAuthenticated) {
+      // Guest-owned transient job: only the guest session that created it may
+      // access it, so one visitor can never read another visitor's file.
+      const sameSession = Boolean(job.sessionId)
+        && String(job.sessionId) === String(req.sessionID || '');
+      if (req.isAuthenticated || !sameSession) {
         return res.status(403).json({
           error: 'FORBIDDEN',
           message: 'You do not have permission to access this job.',

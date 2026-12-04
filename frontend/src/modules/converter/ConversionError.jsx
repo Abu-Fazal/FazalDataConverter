@@ -65,6 +65,7 @@ const DIRECTION_LABELS = {
   'excel-json': 'Excel to Strict JSON',
   'json-excel': 'JSON to Excel Workbook',
   'excel-bson': 'Excel to Strict BSON',
+  'bson-excel': 'BSON to Excel Workbook',
   'js-extract': 'Static JS Data Extraction',
 };
 

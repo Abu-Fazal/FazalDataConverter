@@ -1,0 +1,208 @@
+{
+  "schemaVersion": "1.0.0",
+  "conversionId": "c49630c5-2724-4476-86e0-caefcfb4e31f",
+  "createdAt": "2026-12-04T07:35:45.459Z",
+  "converter": "FazalDataConverter Core Engine v1.0.0",
+  "source": {
+    "format": "bson",
+    "fileName": "src.bson",
+    "sizeBytes": 319,
+    "sha256": "59379df116c83061a5d0106f779994f04ba71d60bc1b0b22398da3df7b14fa76"
+  },
+  "workbook": {
+    "fileName": "out3.xlsx",
+    "sha256": "52d92e505a9c958b3515ffc801cf6c51dbdf813ba1c1b4eabc23d93830950910"
+  },
+  "sheets": [
+    {
+      "name": "Sheet1",
+      "columns": [
+        "_id",
+        "name",
+        "price",
+        "big",
+        "rating",
+        "count",
+        "when",
+        "blob",
+        "ts",
+        "rx",
+        "min",
+        "max",
+        "tags",
+        "address.city",
+        "address.zip",
+        "empty"
+      ],
+      "fields": {
+        "_id": {
+          "path": [
+            "_id"
+          ]
+        },
+        "name": {
+          "path": [
+            "name"
+          ]
+        },
+        "price": {
+          "path": [
+            "price"
+          ]
+        },
+        "big": {
+          "path": [
+            "big"
+          ]
+        },
+        "rating": {
+          "path": [
+            "rating"
+          ]
+        },
+        "count": {
+          "path": [
+            "count"
+          ]
+        },
+        "when": {
+          "path": [
+            "when"
+          ]
+        },
+        "blob": {
+          "path": [
+            "blob"
+          ]
+        },
+        "ts": {
+          "path": [
+            "ts"
+          ]
+        },
+        "rx": {
+          "path": [
+            "rx"
+          ]
+        },
+        "min": {
+          "path": [
+            "min"
+          ]
+        },
+        "max": {
+          "path": [
+            "max"
+          ]
+        },
+        "tags": {
+          "path": [
+            "tags"
+          ]
+        },
+        "address.city": {
+          "path": [
+            "address",
+            "city"
+          ]
+        },
+        "address.zip": {
+          "path": [
+            "address",
+            "zip"
+          ]
+        },
+        "empty": {
+          "path": [
+            "empty"
+          ]
+        }
+      },
+      "rows": [
+        {
+          "index": 0,
+          "present": [
+            "_id",
+            "name",
+            "price",
+            "big",
+            "rating",
+            "count",
+            "when",
+            "blob",
+            "ts",
+            "rx",
+            "min",
+            "max",
+            "tags",
+            "address.city",
+            "address.zip",
+            "empty"
+          ],
+          "types": {
+            "_id": {
+              "type": "objectId"
+            },
+            "price": {
+              "type": "decimal128",
+              "raw": "123.4500"
+            },
+            "big": {
+              "type": "long",
+              "raw": "9007199254740993"
+            },
+            "rating": {
+              "type": "double"
+            },
+            "count": {
+              "type": "int32"
+            },
+            "when": {
+              "type": "date",
+              "ms": 1700000000123
+            },
+            "blob": {
+              "type": "binary",
+              "subtype": 2
+            },
+            "ts": {
+              "type": "timestamp",
+              "t": 1700000000,
+              "i": 5
+            },
+            "rx": {
+              "type": "regex",
+              "pattern": "^a.c$",
+              "flags": "im"
+            },
+            "min": {
+              "type": "minKey"
+            },
+            "max": {
+              "type": "maxKey"
+            },
+            "tags": {
+              "type": "array"
+            },
+            "address.zip": {
+              "type": "int32"
+            }
+          }
+        },
+        {
+          "index": 1,
+          "present": [
+            "_id",
+            "name"
+          ],
+          "types": {
+            "_id": {
+              "type": "objectId"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}

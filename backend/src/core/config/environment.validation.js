@@ -30,6 +30,8 @@ export const environmentSchema = z.object({
   JOB_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(3600).default(60),
   TEMP_STORAGE_PATH: optionalString(z.string().min(1)),
   VERCEL: optionalString(z.string()),
+  CSRF_PROTECTION: optionalString(z.enum(['on', 'off'])),
+  RATE_LIMIT: optionalString(z.enum(['on', 'off'])),
   MONGODB_URI: optionalString(
     z
       .string()
@@ -43,6 +45,9 @@ export const environmentSchema = z.object({
   ADMIN_PASSWORD_HASH: optionalString(
     z.string().regex(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/, 'must be a bcrypt hash')
   ),
+  EMAIL_PROVIDER: optionalString(z.enum(['resend', 'sendgrid', 'log'])),
+  EMAIL_API_KEY: optionalString(z.string().min(1)),
+  EMAIL_FROM: optionalString(z.string().min(3)),
   R2_ACCOUNT_ID: optionalString(z.string().min(1)),
   R2_ACCESS_KEY_ID: optionalString(z.string().min(1)),
   R2_SECRET_ACCESS_KEY: optionalString(z.string().min(1)),

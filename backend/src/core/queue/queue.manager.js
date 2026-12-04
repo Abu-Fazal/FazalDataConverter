@@ -25,6 +25,8 @@ class JobManager {
       r2OriginalKey: details.r2OriginalKey || null,
       r2ConvertedKey: details.r2ConvertedKey || null,
       userId: details.userId ?? null,
+      // Guest jobs are bound to the session that uploaded the source (P6.1).
+      sessionId: details.sessionId || null,
       request: details.request || null,
       // false when the save was refused by the history/quota limits (TRD §9.7);
       // the job still runs, it just never becomes a permanent record.

@@ -10,8 +10,11 @@ import { AdminDashboard } from '@/modules/admin/AdminDashboard.jsx';
 import { AdminUsersPage } from '@/modules/admin/UserManagement.jsx';
 import { AdminConversionsPage } from '@/modules/admin/ConversionMonitoring.jsx';
 import { AdminSecurityPage } from '@/modules/admin/SecurityLogs.jsx';
+import { AdminReportsPage } from '@/modules/admin/ReportsManagement.jsx';
+import { AdminAuditPage } from '@/modules/admin/AuditLogs.jsx';
 import { AdminSettingsPage } from '@/modules/admin/MaintenanceSettings.jsx';
 import { AdminLockoutPage } from '@/modules/admin/AdminLockoutPage.jsx';
+import { AdminResetPasswordPage } from '@/modules/admin/AdminResetPasswordPage.jsx';
 import { AdminLayout } from '@/modules/admin/AdminLayout.jsx';
 import { AdminGuard } from '@/modules/admin/AdminGuard.jsx';
 import { LoginPage } from '@/modules/auth/LoginPage.jsx';
@@ -115,6 +118,7 @@ export function AppShell() {
             }
           />
           <Route path="/admin/lockout" element={<AdminLockoutPage />} />
+          <Route path="/admin/reset" element={<AdminResetPasswordPage />} />
           <Route
             path="/admin"
             element={
@@ -127,6 +131,8 @@ export function AppShell() {
             <Route path="users" element={<AdminUsersPage />} />
             <Route path="conversions" element={<AdminConversionsPage />} />
             <Route path="security" element={<AdminSecurityPage />} />
+            <Route path="audit" element={<AdminAuditPage />} />
+            <Route path="reports" element={<AdminReportsPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
         </Routes>

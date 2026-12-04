@@ -24,6 +24,7 @@ const DIRECTION_LABELS = {
   'excel-json': 'Excel → JSON',
   'json-excel': 'JSON → Excel',
   'excel-bson': 'Excel → BSON',
+  'bson-excel': 'BSON → Excel',
   'js-extract': 'JavaScript → JSON',
 };
 
@@ -34,6 +35,7 @@ export const SECURITY_EVENT_TYPES = [
   { id: 'ADMIN_LOGIN_BLOCKED', label: 'Blocked Login Attempt' },
   { id: 'ADMIN_LOCKOUT', label: 'Account Lockout' },
   { id: 'ADMIN_RECOVERY_REQUESTED', label: 'Password Recovery Requested' },
+  { id: 'ADMIN_PASSWORD_RECOVERED', label: 'Password Recovered' },
   { id: 'USER_SUSPENDED', label: 'User Suspended' },
   { id: 'USER_REACTIVATED', label: 'User Reactivated' },
   { id: 'USER_DELETED', label: 'User Deleted' },
@@ -42,6 +44,7 @@ export const SECURITY_EVENT_TYPES = [
   { id: 'SECURITY_LOG_EXPORTED', label: 'Security Log Exported' },
   { id: 'CONFIG_UPDATED', label: 'Configuration Updated' },
   { id: 'MAINTENANCE_TOGGLED', label: 'Maintenance Toggled' },
+  { id: 'MALICIOUS_FILE_BLOCKED', label: 'Malicious File Blocked' },
 ];
 
 function rangeCutoff(range) {

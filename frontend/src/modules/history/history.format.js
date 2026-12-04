@@ -2,6 +2,7 @@ const DIRECTION_LABELS = {
   'excel-json': 'Excel → JSON',
   'json-excel': 'JSON → Excel',
   'excel-bson': 'Excel → BSON',
+  'bson-excel': 'BSON → Excel',
   'js-extract': 'Static JS Extraction',
 };
 
@@ -41,6 +42,7 @@ export function directionLabel(entry) {
 export function modeLabel(entry) {
   if (entry?.direction === 'js-extract') return 'AST Constant Harvest';
   if (entry?.direction === 'excel-bson') return 'BSON + Sidecar Metadata';
+  if (entry?.direction === 'bson-excel') return 'Workbook + Metadata ZIP';
   if (entry?.direction === 'excel-json') {
     return entry.mode === 'workbook' ? 'Workbook Hierarchical' : 'Normal Data JSON';
   }

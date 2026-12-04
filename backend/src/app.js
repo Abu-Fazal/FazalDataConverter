@@ -6,6 +6,8 @@ import { createSessionMiddleware, attachRequestId, attachResponseMetadata } from
 import { handleError } from './core/errors/error-handler.middleware.js';
 import { sendError } from './core/utils/response.utils.js';
 import { identifyUser } from './core/middleware/authentication.middleware.js';
+import { createCsrfProtection } from './core/middleware/csrf.middleware.js';
+import { rateLimiters } from './core/middleware/rate-limit.middleware.js';
 import { enforceMaintenance } from './modules/admin/admin.middleware.js';
 import { enforceAccountStatus } from './core/middleware/account-status.middleware.js';
 import { adminStore } from './modules/admin/adminStore.js';
@@ -16,6 +18,8 @@ import filesRoutes from './modules/storage/storage.routes.js';
 import jobsRoutes from './modules/converter/jobs.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import accountRoutes from './modules/account/account.routes.js';
+import consentRoutes from './modules/consents/consent.routes.js';
+import reportRoutes from './modules/reports/report.routes.js';
 
 const app = express();
 
@@ -50,8 +54,14 @@ app.use(
       callback(originError);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'X-CSRF-Token',
+      'Idempotency-Key',
+    ],
   })
 );
 
@@ -65,6 +75,19 @@ app.use(createSessionMiddleware());
 // Attach authenticated user identity (req.userId, req.userRole, req.isAuthenticated)
 // to every request for downstream ownership validation (Chunk 4.3)
 app.use(identifyUser);
+
+// CSRF protection for state-changing requests (TRD §10.5): Origin/Referer
+// allow-list plus a session-issued double-submit token.
+app.use(
+  createCsrfProtection({
+    allowedOrigins,
+    enabled: config.csrfProtection,
+  })
+);
+
+// General API rate limit (TRD §10.11, §12.5). Mounted after identifyUser so the
+// limiter can key authenticated traffic per account instead of shared IPs.
+app.use('/api', rateLimiters.general);
 
 // Health Check API (TRD §3.1 & Section 13)
 app.get('/api/health', (req, res) => {
@@ -102,6 +125,8 @@ app.use('/api/files', enforceMaintenance, enforceAccountStatus, filesRoutes);
 app.use('/api/jobs', enforceMaintenance, enforceAccountStatus, jobsRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/account', enforceMaintenance, enforceAccountStatus, accountRoutes);
+app.use('/api/consents', enforceMaintenance, consentRoutes);
+app.use('/api/reports', enforceMaintenance, enforceAccountStatus, reportRoutes);
 
 // Central 404 handler
 app.use((req, res) => {

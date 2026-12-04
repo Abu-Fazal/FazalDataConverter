@@ -5,8 +5,9 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { upload } from '../storage/upload.service.js';
 import { requireJobOwnership } from '../../core/middleware/authentication.middleware.js';
-import { validateMagicBytes } from '../file-processing/file-validation.service.js';
+import { validateUploadedFile } from '../file-processing/file-validation.service.js';
 import { purgeTempFile } from '../storage/cleanup.service.js';
+import { quarantineFile } from '../storage/quarantine.service.js';
 import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
@@ -45,6 +46,8 @@ import {
 } from '../output-verification/output-verification.service.js';
 import { config } from '../../core/config/backend.config.js';
 import { logger } from '../../core/logger/logger.service.js';
+import { rateLimiters } from '../../core/middleware/rate-limit.middleware.js';
+import { recordJobConsent } from '../consents/consent.service.js';
 
 const router = express.Router();
 
@@ -59,7 +62,7 @@ const overrideSchema = z.object({
 const jobRequestSchema = z.object({
   tempId: z.string().min(1).max(255),
   originalName: z.string().min(1).max(255),
-  direction: z.enum(['excel-json', 'json-excel', 'excel-bson', 'js-extract']),
+  direction: z.enum(['excel-json', 'json-excel', 'excel-bson', 'bson-excel', 'js-extract']),
   mode: z.enum(['normal', 'workbook']).optional().default('normal'),
   sheets: z.array(z.string().min(1).max(128)).max(200).nullable().optional(),
   overrides: z.array(overrideSchema).max(500).optional().default([]),
@@ -67,13 +70,57 @@ const jobRequestSchema = z.object({
   consentVersion: z.string().min(1).max(20).optional().default('1.0'),
 });
 
+const excelToJsonRequestSchema = z.object({
+  tempId: z.string().min(1).max(255),
+  originalName: z.string().min(1).max(255).optional(),
+  mode: z.enum(['normal', 'workbook']).optional().default('normal'),
+  sheets: z.array(z.string().min(1).max(128)).max(200).nullable().optional(),
+});
+
+const jsonToExcelRequestSchema = z.object({
+  tempId: z.string().min(1).max(255).optional(),
+  jsonData: z.unknown().optional(),
+  outputFilename: z.string().trim().min(1).max(255).optional(),
+});
+
+const excelToBsonRequestSchema = z.object({
+  tempId: z.string().min(1).max(255),
+  outputFilename: z.string().trim().min(1).max(255).optional(),
+});
+
+const extractJsRequestSchema = z.object({
+  tempId: z.string().min(1).max(255).optional(),
+  jsCode: z.string().max(5_000_000).optional(),
+});
+
+function invalidBody(res, message = 'The conversion request is invalid.', issues = []) {
+  return res.status(400).json({
+    error: 'INVALID_REQUEST',
+    message,
+    details: issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+  });
+}
+
 function tempFilePath(tempId) {
   return path.join(path.resolve(config.tempStoragePath), path.basename(tempId));
+}
+
+/** True only when the temp upload belongs to the requesting session (P6.1). */
+function ownsUpload(req, tempId) {
+  return (req.session?.uploads || []).includes(tempFilePath(tempId));
+}
+
+function uploadForbidden(res) {
+  return res.status(403).json({
+    error: 'UPLOAD_FORBIDDEN',
+    message: 'This upload does not belong to your session.',
+  });
 }
 
 function targetFormatFor(direction) {
   if (direction === 'json-excel') return 'xlsx';
   if (direction === 'excel-bson') return 'bson';
+  if (direction === 'bson-excel') return 'zip';
   return 'json';
 }
 
@@ -123,6 +170,7 @@ function directionMatchesExtension(direction, extension) {
     return EXCEL_EXTENSIONS.includes(extension);
   }
   if (direction === 'json-excel') return extension === '.json';
+  if (direction === 'bson-excel') return extension === '.bson';
   if (direction === 'js-extract') return extension === '.js';
   return false;
 }
@@ -159,13 +207,19 @@ function queueConversion(jobId) {
 /**
  * POST /api/converter/upload
  */
-router.post('/upload', (req, res, next) => {
+router.post('/upload', rateLimiters.upload, (req, res, next) => {
   upload.single('file')(req, res, async (err) => {
     if (err) {
       if (err.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({
           error: 'FILE_TOO_LARGE',
           message: 'The uploaded file exceeds the strict 50 MB maximum file size limit.',
+        });
+      }
+      if (String(err.message).startsWith('UNSUPPORTED_FORMAT')) {
+        return res.status(415).json({
+          error: 'UNSUPPORTED_MEDIA_TYPE',
+          message: err.message.replace(/^UNSUPPORTED_FORMAT:\s*/, ''),
         });
       }
       return res.status(400).json({ error: 'UPLOAD_ERROR', message: err.message });
@@ -186,12 +240,49 @@ router.post('/upload', (req, res, next) => {
     }
 
     const ext = path.extname(req.file.originalname);
-    const validation = await validateMagicBytes(req.file.path, ext);
+    const validation = await validateUploadedFile(req.file.path, req.file.originalname);
     if (!validation.isValid) {
+      if (validation.quarantine) {
+        let quarantined = null;
+        try {
+          quarantined = await quarantineFile({
+            filePath: req.file.path,
+            originalName: req.file.originalname,
+            reason: validation.reason,
+            signals: validation.signals || [],
+            ownerId: req.userId ?? null,
+            sessionId: req.sessionID ?? null,
+          });
+        } catch (quarantineError) {
+          logger.error('Quarantine move failed', { error: quarantineError.message });
+          await purgeTempFile(req.file.path);
+        }
+
+        adminStore.recordSecurityEvent({
+          eventType: 'MALICIOUS_FILE_BLOCKED',
+          actor: req.session?.user?.email || 'Guest',
+          actorEmail: req.session?.user?.email || null,
+          sourceIp: req.ip || 'unknown',
+          outcome: 'Blocked & Quarantined',
+          metadata: {
+            originalName: req.file.originalname,
+            sizeBytes: req.file.size,
+            signalIds: (validation.signals || []).map((signal) => signal.id),
+            reason: validation.reason,
+            quarantined: Boolean(quarantined),
+          },
+        });
+
+        return res.status(422).json({
+          error: 'MALICIOUS_FILE_QUARANTINED',
+          message: 'The uploaded file was flagged by the security scanner and has been quarantined.',
+        });
+      }
+
       await purgeTempFile(req.file.path);
-      return res.status(422).json({
-        error: 'INVALID_FILE_STRUCTURE',
-        message: `File header verification failed: ${validation.reason}`,
+      return res.status(validation.status).json({
+        error: validation.code,
+        message: `File verification failed: ${validation.reason}`,
       });
     }
 
@@ -229,7 +320,7 @@ router.post('/discard', async (req, res) => {
   const uploads = req.session?.uploads || [];
 
   if (!uploads.includes(target)) {
-    return res.status(403).json({ error: 'FORBIDDEN', message: 'This upload does not belong to your session.' });
+    return uploadForbidden(res);
   }
   if (jobManager.hasActiveJobForSource(target)) {
     return res.status(409).json({ error: 'UPLOAD_IN_USE', message: 'The file is being converted and cannot be discarded.' });
@@ -245,7 +336,7 @@ router.post('/discard', async (req, res) => {
  * Returns worksheet metadata and a small preview for the converter's
  * pre-conversion review and sheet selector (PRD §6.9.3).
  */
-router.post('/inspect', async (req, res) => {
+router.post('/inspect', rateLimiters.conversion, async (req, res) => {
   const parsed = z.object({
     tempId: z.string().min(1).max(255),
     originalName: z.string().min(1).max(255).optional(),
@@ -257,6 +348,9 @@ router.post('/inspect', async (req, res) => {
   const filePath = tempFilePath(parsed.data.tempId);
   if (!(await fileIsReadable(filePath))) {
     return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
+  }
+  if (!ownsUpload(req, parsed.data.tempId)) {
+    return uploadForbidden(res);
   }
 
   if (!EXCEL_EXTENSIONS.includes(path.extname(filePath).toLowerCase())) {
@@ -286,7 +380,7 @@ router.post('/inspect', async (req, res) => {
  * Queues an asynchronous conversion and returns 202 with the job id (TRD §10.8).
  * Consent is mandatory before the first conversion (PRD §9.1).
  */
-router.post('/jobs', async (req, res) => {
+router.post('/jobs', rateLimiters.conversion, async (req, res) => {
   const parsed = jobRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -297,6 +391,17 @@ router.post('/jobs', async (req, res) => {
   }
 
   const request = parsed.data;
+
+  // Consent is mandatory before conversion (PRD §9.1): the request must carry
+  // the current policy version and the acceptance is persisted once.
+  const consentGate = await recordJobConsent(req, request.consentVersion);
+  if (!consentGate.ok) {
+    return res.status(409).json({
+      error: 'CONSENT_REQUIRED',
+      message: 'Review and accept the current Privacy Policy and Terms of Use before converting.',
+      currentVersion: consentGate.currentVersion,
+    });
+  }
 
   const { key: idempotencyKey, valid: idempotencyKeyValid } = parseIdempotencyKey(req);
   if (!idempotencyKeyValid) {
@@ -336,13 +441,15 @@ router.post('/jobs', async (req, res) => {
   if (!(await fileIsReadable(sourcePath))) {
     return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
   }
+  if (!ownsUpload(req, request.tempId)) {
+    return uploadForbidden(res);
+  }
 
   const consent = {
-    version: request.consentVersion,
-    acceptedAt: new Date().toISOString(),
+    version: consentGate.consent.consentVersion,
+    acceptedAt: consentGate.consent.acceptedAt,
     userId: req.userId ?? null,
   };
-  if (req.session) req.session.consent = consent;
 
   const jobId = crypto.randomUUID();
   const sourceSize = (await fs.stat(sourcePath)).size;
@@ -360,6 +467,7 @@ router.post('/jobs', async (req, res) => {
     fileSizeBytes: sourceSize,
     tempFilePath: sourcePath,
     userId: req.userId ?? null,
+    sessionId: req.sessionID || null,
     saved,
     request: {
       direction: request.direction,
@@ -420,7 +528,12 @@ router.post('/jobs', async (req, res) => {
  * Re-runs a failed conversion with corrected cells, reusing the retained
  * source file (PRD §10.3, §6.9.4).
  */
-router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
+router.post('/jobs/:jobId/retry', rateLimiters.conversion, requireJobOwnership, async (req, res) => {
+  const params = z.object({ jobId: z.string().trim().min(1).max(200) }).safeParse(req.params);
+  if (!params.success) {
+    return res.status(400).json({ error: 'MISSING_JOB_ID', message: 'jobId is required.' });
+  }
+
   const retrySchema = z.object({
     overrides: z.array(overrideSchema).max(500).optional().default([]),
   });
@@ -498,6 +611,7 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
     fileSizeBytes: original.fileSizeBytes,
     tempFilePath: sourcePath,
     userId: original.userId ?? null,
+    sessionId: original.sessionId || req.sessionID || null,
     saved,
     request: {
       ...original.request,
@@ -539,11 +653,24 @@ router.post('/jobs/:jobId/retry', requireJobOwnership, async (req, res) => {
 /**
  * POST /api/converter/excel-to-json
  */
-router.post('/excel-to-json', async (req, res) => {
-  const { tempId, originalName, mode = 'normal', sheets = null } = req.body;
-  if (!tempId) return res.status(400).json({ error: 'MISSING_PARAM', message: 'tempId is required' });
+router.post('/excel-to-json', rateLimiters.conversion, async (req, res) => {
+  const parsed = excelToJsonRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    if (req.body?.tempId === undefined) {
+      return res.status(400).json({ error: 'MISSING_PARAM', message: 'tempId is required' });
+    }
+    return invalidBody(res, 'The Excel to JSON request is invalid.', parsed.error.issues);
+  }
 
-  const filePath = path.join(path.resolve(config.tempStoragePath), path.basename(tempId));
+  const { tempId, originalName, mode, sheets } = parsed.data;
+  const filePath = tempFilePath(tempId);
+
+  if (!ownsUpload(req, tempId)) {
+    return uploadForbidden(res);
+  }
+  if (!(await fileIsReadable(filePath))) {
+    return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
+  }
 
   try {
     const startTime = Date.now();
@@ -584,13 +711,24 @@ router.post('/excel-to-json', async (req, res) => {
 /**
  * POST /api/converter/json-to-excel
  */
-router.post('/json-to-excel', async (req, res) => {
-  const { tempId, jsonData, outputFilename = 'converted.xlsx' } = req.body;
+router.post('/json-to-excel', rateLimiters.conversion, async (req, res) => {
+  const parsed = jsonToExcelRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return invalidBody(res, 'The JSON to Excel request is invalid.', parsed.error.issues);
+  }
+
+  const { tempId, jsonData, outputFilename = 'converted.xlsx' } = parsed.data;
 
   try {
     let dataToConvert = jsonData;
     if (tempId) {
-      const inputPath = path.join(path.resolve(config.tempStoragePath), path.basename(tempId));
+      if (!ownsUpload(req, tempId)) {
+        return uploadForbidden(res);
+      }
+      const inputPath = tempFilePath(tempId);
+      if (!(await fileIsReadable(inputPath))) {
+        return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
+      }
       const rawContent = await fs.readFile(inputPath, 'utf-8');
       dataToConvert = JSON.parse(rawContent);
     }
@@ -633,13 +771,26 @@ router.post('/json-to-excel', async (req, res) => {
 /**
  * POST /api/converter/excel-to-bson
  */
-router.post('/excel-to-bson', async (req, res) => {
-  const { tempId, outputFilename = 'converted.bson' } = req.body;
-  if (!tempId) return res.status(400).json({ error: 'MISSING_PARAM', message: 'tempId is required' });
+router.post('/excel-to-bson', rateLimiters.conversion, async (req, res) => {
+  const parsed = excelToBsonRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    if (req.body?.tempId === undefined) {
+      return res.status(400).json({ error: 'MISSING_PARAM', message: 'tempId is required' });
+    }
+    return invalidBody(res, 'The Excel to BSON request is invalid.', parsed.error.issues);
+  }
 
-  const filePath = path.join(path.resolve(config.tempStoragePath), path.basename(tempId));
+  const { tempId, outputFilename = 'converted.bson' } = parsed.data;
+  const filePath = tempFilePath(tempId);
   const uniqueName = `bson-${Date.now()}-${Math.round(Math.random() * 1e9)}.bson`;
   const outputPath = path.join(path.resolve(config.tempStoragePath), uniqueName);
+
+  if (!ownsUpload(req, tempId)) {
+    return uploadForbidden(res);
+  }
+  if (!(await fileIsReadable(filePath))) {
+    return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
+  }
 
   try {
     const startTime = Date.now();
@@ -674,13 +825,24 @@ router.post('/excel-to-bson', async (req, res) => {
 /**
  * POST /api/converter/extract-js-data
  */
-router.post('/extract-js-data', async (req, res) => {
-  const { tempId, jsCode } = req.body;
+router.post('/extract-js-data', rateLimiters.conversion, async (req, res) => {
+  const parsed = extractJsRequestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return invalidBody(res, 'The JavaScript extraction request is invalid.', parsed.error.issues);
+  }
+
+  const { tempId, jsCode } = parsed.data;
   try {
     let sourceInput = jsCode;
     let isRaw = true;
     if (tempId) {
-      sourceInput = path.join(path.resolve(config.tempStoragePath), path.basename(tempId));
+      if (!ownsUpload(req, tempId)) {
+        return uploadForbidden(res);
+      }
+      sourceInput = tempFilePath(tempId);
+      if (!(await fileIsReadable(sourceInput))) {
+        return res.status(404).json({ error: 'FILE_NOT_FOUND', message: 'Uploaded file could not be found.' });
+      }
       isRaw = false;
     }
 
