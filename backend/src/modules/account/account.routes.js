@@ -6,8 +6,12 @@ import { requireAuth } from '../../core/middleware/authorization.middleware.js';
 import { config } from '../../core/config/backend.config.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault, DEFAULT_QUOTA_BYTES } from '../storage/storage.service.js';
+import { deleteFilesForUser } from '../storage/file.repository.js';
 import { User } from '../auth/user.model.js';
-import { ConversionJob } from '../converter/conversion.model.js';
+import { deleteById as deleteUserById } from '../auth/user.repository.js';
+import { deleteAllRecorded } from '../history/conversion.repository.js';
+import { accountHistorySummary } from '../history/history.service.js';
+import { MAX_SAVED_RECORDS } from '../history/history.constants.js';
 import { describeDevice } from '../auth/auth.utils.js';
 import {
   listUserSessions,
@@ -21,7 +25,6 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const REAUTH_WINDOW_MS = 5 * 60 * 1000;
 const CONFIRMATION_PHRASE = 'DELETE MY ACCOUNT PERMANENTLY';
-const HISTORY_LIMIT = 10;
 
 async function findDbUser(userId) {
   if (mongoose.connection.readyState !== 1 || !mongoose.isValidObjectId(userId)) return null;
@@ -40,9 +43,7 @@ async function findDbUser(userId) {
 router.get('/', requireAuth, async (req, res) => {
   const sessionUser = req.session.user;
   const dbUser = await findDbUser(sessionUser.id);
-  const jobs = jobManager.listJobs(req.userId);
-  const storage = fileVault.statsForOwner(req.userId);
-  const completed = jobs.filter((job) => job.status === 'completed').length;
+  const history = await accountHistorySummary(req.userId);
   const sessions = await listUserSessions(req);
 
   res.status(200).json({
@@ -64,11 +65,11 @@ router.get('/', requireAuth, async (req, res) => {
     },
     sessions,
     storage: {
-      ...storage,
+      ...history.storage,
       quotaBytes: DEFAULT_QUOTA_BYTES,
-      historyCount: jobs.length,
-      historyLimit: HISTORY_LIMIT,
-      completedCount: completed,
+      historyCount: history.historyCount,
+      historyLimit: MAX_SAVED_RECORDS,
+      completedCount: history.completedCount,
     },
   });
 });
@@ -93,11 +94,12 @@ router.get('/sessions', requireAuth, async (req, res) => {
  * through POST /api/auth/logout instead.
  */
 router.delete('/sessions/:sid', requireAuth, async (req, res) => {
-  const sid = String(req.params.sid || '').trim();
-
-  if (sid.length < 8 || sid.length > 256) {
+  const parsed = z.object({ sid: z.string().trim().min(8).max(256) }).safeParse(req.params);
+  if (!parsed.success) {
     return res.status(400).json({ error: 'INVALID_SESSION_ID', message: 'A valid session ID is required.' });
   }
+
+  const sid = parsed.data.sid;
 
   try {
     await revokeSession(req, sid);
@@ -139,6 +141,38 @@ router.post('/sessions/revoke-others', requireAuth, async (req, res) => {
     return res.status(500).json({
       error: 'REVOKE_FAILED',
       message: 'Other device sessions could not be revoked. Please retry.',
+    });
+  }
+});
+
+/**
+ * POST /api/account/sessions/revoke-all
+ * Global logout (TRD §12.8): signs out every device session for the account,
+ * including the current one, and clears the session cookie.
+ */
+router.post('/sessions/revoke-all', requireAuth, async (req, res) => {
+  try {
+    const { revoked } = await revokeOtherSessions(req);
+    req.session.destroy((error) => {
+      if (error) {
+        logger.error('Global logout failed', { error: error.message });
+        return res.status(500).json({
+          error: 'LOGOUT_FAILED',
+          message: 'Could not sign out of every device. Please retry.',
+        });
+      }
+      res.clearCookie('fdc.sid');
+      return res.status(200).json({
+        success: true,
+        revoked: revoked + 1,
+        message: 'Signed out of every device.',
+      });
+    });
+  } catch (error) {
+    logger.error('Bulk session revocation failed', { error: error.message });
+    return res.status(500).json({
+      error: 'REVOKE_FAILED',
+      message: 'Device sessions could not be revoked. Please retry.',
     });
   }
 });
@@ -255,8 +289,9 @@ router.delete('/', requireAuth, async (req, res) => {
 
   if (mongoose.connection.readyState === 1 && mongoose.isValidObjectId(userId)) {
     try {
-      await ConversionJob.deleteMany({ userId });
-      await User.deleteOne({ _id: userId });
+      await deleteAllRecorded(userId);
+      await deleteFilesForUser(userId);
+      await deleteUserById(userId);
     } catch (error) {
       logger.error('Account data deletion failed', { error: error.message });
       return res.status(500).json({

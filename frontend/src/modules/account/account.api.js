@@ -9,6 +9,8 @@ export const accountApi = {
 
   revokeOtherSessions: () => post('/account/sessions/revoke-others', {}),
 
+  revokeAllSessions: () => post('/account/sessions/revoke-all', {}),
+
   reauthenticate: () => post('/account/reauthenticate', {}),
 
   deleteAccount: (confirmation, consent) =>

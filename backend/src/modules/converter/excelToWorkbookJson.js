@@ -1,11 +1,66 @@
 import xlsx from 'xlsx';
 import path from 'path';
 import { applyCellOverrides } from './cellOverrides.js';
+import { excelReadOptions, readExcelCell } from '../../../../shared/modules/converter/excelDate.js';
+import { extractSheetJsStyle } from '../../../../shared/modules/converter/excelStyle.js';
+
+const VISIBILITY_BY_HIDDEN = { 0: 'visible', 1: 'hidden', 2: 'veryHidden' };
+
+function sheetVisibility(workbook, sheetName) {
+  const meta = workbook.Workbook?.Sheets?.find((entry) => entry.name === sheetName);
+  return VISIBILITY_BY_HIDDEN[meta?.Hidden] || 'visible';
+}
 
 /**
- * Converts Excel workbook to structured Workbook JSON (TRD §7.6.B & §8.1-§8.8)
- * Preserves schemaVersion, workbook-level metadata, sheet order, dimensions,
- * cell types, formulas, and styles.
+ * SheetJS stores the expression without the leading `=`; TRD §8.8 represents it
+ * with one, so every cell formula is normalised to that form.
+ */
+function formulaExpression(cell) {
+  if (!cell?.f) return null;
+  return cell.f.startsWith('=') ? cell.f : `=${cell.f}`;
+}
+
+function sheetColumns(worksheet) {
+  const columns = [];
+  (worksheet['!cols'] || []).forEach((column, index) => {
+    if (!column) return;
+    const width = typeof column.width === 'number'
+      ? column.width
+      : (typeof column.wch === 'number' ? column.wch : undefined);
+    if (width === undefined && !column.hidden) return;
+    const entry = { index };
+    if (width !== undefined) entry.width = width;
+    if (column.hidden) entry.hidden = true;
+    columns.push(entry);
+  });
+  return columns;
+}
+
+function sheetRowMetadata(worksheet) {
+  const rowMetadata = [];
+  (worksheet['!rows'] || []).forEach((row, index) => {
+    if (!row) return;
+    const height = typeof row.hpt === 'number'
+      ? row.hpt
+      : (typeof row.hpx === 'number' ? row.hpx : undefined);
+    if (height === undefined && !row.hidden) return;
+    const entry = { index: index + 1 };
+    if (height !== undefined) entry.height = height;
+    if (row.hidden) entry.hidden = true;
+    rowMetadata.push(entry);
+  });
+  return rowMetadata;
+}
+
+function isRenderableCell(cell, style) {
+  if (!cell) return false;
+  return cell.v !== undefined || Boolean(cell.f) || Boolean(style);
+}
+
+/**
+ * Converts Excel workbook to structured Workbook JSON (TRD §7.6.B & §8).
+ * Preserves schemaVersion, workbook metadata, sheet order/visibility,
+ * dimensions, columns, rows, merged ranges, formulas, styles and row metadata.
  */
 export function convertExcelToWorkbookJson(
   filePath,
@@ -13,31 +68,32 @@ export function convertExcelToWorkbookJson(
   selectedSheets = null,
   overrides = [],
 ) {
-  const workbook = xlsx.readFile(filePath, {
-    cellFormula: true,
-    cellDates: true,
-    cellStyles: true,
-    dense: false,
-  });
+  const workbook = xlsx.readFile(filePath, excelReadOptions());
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
 
   const targetSheetNames = selectedSheets && selectedSheets.length > 0
     ? workbook.SheetNames.filter((name) => selectedSheets.includes(name))
     : workbook.SheetNames;
 
   const sheetsData = [];
+  const warnings = [];
 
-  for (let sIdx = 0; sIdx < targetSheetNames.length; sIdx++) {
-    const sheetName = targetSheetNames[sIdx];
+  for (const sheetName of targetSheetNames) {
     const worksheet = workbook.Sheets[sheetName];
+    const index = workbook.SheetNames.indexOf(sheetName);
+    const visibility = sheetVisibility(workbook, sheetName);
 
     if (!worksheet || !worksheet['!ref']) {
       sheetsData.push({
         name: sheetName,
-        index: sIdx,
-        visibility: 'visible',
+        index,
+        visibility,
         dimension: 'A1:A1',
+        columns: [],
         rows: [],
         mergedRanges: [],
+        rowMetadata: [],
+        metadata: {},
       });
       continue;
     }
@@ -47,43 +103,41 @@ export function convertExcelToWorkbookJson(
     const range = xlsx.utils.decode_range(worksheet['!ref']);
     const rows = [];
 
-    // Merged ranges extraction
     const mergedRanges = (worksheet['!merges'] || []).map((m) => xlsx.utils.encode_range(m));
 
     for (let R = range.s.r; R <= range.e.r; ++R) {
       const cells = [];
-      let isRowEmpty = true;
 
       for (let C = range.s.c; C <= range.e.c; ++C) {
         const address = xlsx.utils.encode_cell({ r: R, c: C });
         const cell = worksheet[address];
+        const style = extractSheetJsStyle(cell);
 
-        if (cell && cell.v !== undefined) {
-          isRowEmpty = false;
-          let cellType = 'string';
-          let val = cell.v;
+        // TRD §8.7: keep populated, formula and formatted blank cells so the
+        // workbook structure and styling survive; drop truly empty cells.
+        if (!isRenderableCell(cell, style)) continue;
 
-          if (cell.t === 'n') cellType = 'number';
-          else if (cell.t === 'b') cellType = 'boolean';
-          else if (cell.t === 'd') {
-            cellType = 'date';
-            val = cell.v instanceof Date ? cell.v.toISOString() : cell.v;
-          } else if (cell.t === 'e') {
-            cellType = 'error';
-            val = null;
-          }
+        const { value, type } = readExcelCell(cell, { date1904 });
 
-          cells.push({
+        if (cell.f && (cell.t === 'z' || cell.v === undefined)) {
+          warnings.push({
+            sheet: sheetName,
             address,
-            value: val,
-            type: cellType,
-            formula: cell.f || null,
-            style: cell.s || null,
+            feature: 'formula_without_cached_value',
+            message: 'Formula has no cached result; value is null and was not recalculated.',
           });
         }
+
+        cells.push({
+          address,
+          value,
+          type: type || 'null',
+          formula: formulaExpression(cell),
+          style,
+        });
       }
 
-      if (!isRowEmpty) {
+      if (cells.length > 0) {
         rows.push({
           index: R + 1, // 1-based Excel row index
           cells,
@@ -93,26 +147,34 @@ export function convertExcelToWorkbookJson(
 
     sheetsData.push({
       name: sheetName,
-      index: sIdx,
-      visibility: 'visible',
+      index,
+      visibility,
       dimension: worksheet['!ref'],
+      columns: sheetColumns(worksheet),
       rows,
       mergedRanges,
+      rowMetadata: sheetRowMetadata(worksheet),
+      metadata: {},
     });
   }
+
+  const sourceFormat = path.extname(originalFilename).replace('.', '').toLowerCase();
 
   return {
     schemaVersion: '1.0.0', // Mandatory semver (TRD §8.2)
     workbook: {
       name: originalFilename,
-      dateSystem: workbook.Workbook?.WBProps?.date1904 ? '1904' : '1900',
+      dateSystem: date1904 ? '1904' : '1900',
       sheetCount: targetSheetNames.length,
-      sourceFormat: path.extname(originalFilename).replace('.', '').toLowerCase(),
+      sourceFormat,
     },
     sheets: sheetsData,
     metadata: {
+      sourceFormat,
+      conversionMode: 'workbook-json',
       generatedAt: new Date().toISOString(),
       converter: 'FazalDataConverter Core Engine v1.0.0',
+      warnings,
     },
   };
 }

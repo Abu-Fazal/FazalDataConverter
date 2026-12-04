@@ -20,4 +20,9 @@ export const systemApi = {
     const res = await post('/auth/admin/recovery', { email });
     return res;
   },
+
+  resetAdminPassword: async (token, password) => {
+    const res = await post('/auth/admin/reset', { token, password });
+    return res;
+  },
 };

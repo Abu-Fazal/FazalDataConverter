@@ -5,6 +5,7 @@
  */
 
 import { API_BASE } from '@/config/frontend.config.js';
+import { CSRF_HEADER, ensureCsrfToken, requiresCsrf } from '@/services/csrf.js';
 
 export class ConverterApiError extends Error {
   constructor(message, status, code, details) {
@@ -27,6 +28,9 @@ async function parseBody(response) {
 }
 
 async function request(endpoint, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const csrfToken = requiresCsrf(method) ? await ensureCsrfToken() : null;
+
   let response;
   try {
     response = await fetch(`${API_BASE}${endpoint}`, {
@@ -34,6 +38,7 @@ async function request(endpoint, options = {}) {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...(csrfToken ? { [CSRF_HEADER]: csrfToken } : {}),
         ...options.headers,
       },
     });
@@ -55,12 +60,15 @@ async function request(endpoint, options = {}) {
   return data;
 }
 
-export function uploadFile(file, onProgress) {
+export async function uploadFile(file, onProgress) {
+  const csrfToken = await ensureCsrfToken();
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API_BASE}/converter/upload`);
     xhr.withCredentials = true;
     xhr.responseType = 'text';
+    if (csrfToken) xhr.setRequestHeader(CSRF_HEADER, csrfToken);
 
     xhr.upload.onprogress = (event) => {
       if (onProgress && event.lengthComputable) {

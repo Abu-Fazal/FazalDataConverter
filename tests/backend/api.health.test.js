@@ -77,7 +77,8 @@ describe('HTTP hardening', () => {
       .send('{"credential": ');
 
     expect(response.status).toBe(400);
-    expect(response.body.error).toBe('INTERNAL_SERVER_ERROR');
+    expect(response.body.error).toBe('INVALID_JSON');
+    expect(response.body.requestId).toBe(response.headers['x-request-id']);
     expect(JSON.stringify(response.body)).not.toMatch(/stack|node_modules|at .*\(/i);
   });
 });

@@ -5,6 +5,7 @@
  */
 
 import { API_BASE } from '@/config/frontend.config.js';
+import { CSRF_HEADER, ensureCsrfToken, requiresCsrf } from './csrf.js';
 
 function buildError(response, errorData) {
   const error = new Error(errorData.message || `Request failed with status ${response.status}`);
@@ -26,13 +27,17 @@ async function readErrorData(response) {
  */
 async function fetchApi(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
+  const method = String(options.method || 'GET').toUpperCase();
+
+  const csrfToken = requiresCsrf(method) ? await ensureCsrfToken() : null;
   const config = {
     credentials: 'include', // Send cookies (session)
+    ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(csrfToken ? { [CSRF_HEADER]: csrfToken } : {}),
       ...options.headers,
     },
-    ...options,
   };
 
   try {
@@ -72,6 +77,9 @@ export const post = (endpoint, data = {}, options = {}) => {
  */
 export const put = (endpoint, data = {}, options = {}) =>
   fetchApi(endpoint, { ...options, method: 'PUT', body: data ? JSON.stringify(data) : undefined });
+
+export const patch = (endpoint, data = {}, options = {}) =>
+  fetchApi(endpoint, { ...options, method: 'PATCH', body: data ? JSON.stringify(data) : undefined });
 
 /**
  * DELETE request helper

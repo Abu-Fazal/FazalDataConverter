@@ -33,8 +33,11 @@ export default {
       '@': path.join(root, 'frontend', 'src'),
       supertest: resolveWorkspaceDependency('supertest'),
       exceljs: resolveWorkspaceDependency('exceljs'),
+      xlsx: resolveWorkspaceDependency('xlsx'),
       express: resolveWorkspaceDependency('express'),
+      'express-session': resolveWorkspaceDependency('express-session'),
       bcrypt: resolveWorkspaceDependency('bcrypt'),
+      bson: resolveWorkspaceDependency('bson'),
     },
   },
   test: {
@@ -58,6 +61,13 @@ export default {
       MAX_FILE_SIZE_BYTES: '524288',
       TEMP_STORAGE_PATH: path.join(root, 'tests', '.tmp-storage'),
       JOB_TIMEOUT_SECONDS: '30',
+      // Keep R2 in simulated mode so tests never touch the real bucket, even
+      // when a developer has live credentials in their local .env files.
+      R2_ACCOUNT_ID: '',
+      R2_ACCESS_KEY_ID: '',
+      R2_SECRET_ACCESS_KEY: '',
+      R2_BUCKET_NAME: '',
+      R2_PUBLIC_DOMAIN: '',
     },
   },
 };

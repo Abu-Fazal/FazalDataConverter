@@ -2,9 +2,12 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './core/config/backend.config.js';
-import { logger } from './core/logger/logger.service.js';
-import { createSessionMiddleware } from './core/middleware/request.middleware.js';
+import { createSessionMiddleware, attachRequestId, attachResponseMetadata } from './core/middleware/request.middleware.js';
+import { handleError } from './core/errors/error-handler.middleware.js';
+import { sendError } from './core/utils/response.utils.js';
 import { identifyUser } from './core/middleware/authentication.middleware.js';
+import { createCsrfProtection } from './core/middleware/csrf.middleware.js';
+import { rateLimiters } from './core/middleware/rate-limit.middleware.js';
 import { enforceMaintenance } from './modules/admin/admin.middleware.js';
 import { enforceAccountStatus } from './core/middleware/account-status.middleware.js';
 import { adminStore } from './modules/admin/adminStore.js';
@@ -15,12 +18,18 @@ import filesRoutes from './modules/storage/storage.routes.js';
 import jobsRoutes from './modules/converter/jobs.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 import accountRoutes from './modules/account/account.routes.js';
+import consentRoutes from './modules/consents/consent.routes.js';
+import reportRoutes from './modules/reports/report.routes.js';
 
 const app = express();
 
 // Vercel terminates TLS at its edge; trust the proxy so secure cookies and
 // client IPs are handled correctly in production.
 app.set('trust proxy', 1);
+
+// Attach an id to every request so logs and error envelopes can be correlated.
+app.use(attachRequestId);
+app.use(attachResponseMetadata);
 
 // Security Headers (TRD §2 & §3.3)
 app.use(helmet());
@@ -39,11 +48,20 @@ app.use(
         callback(null, true);
         return;
       }
-      callback(new Error('Origin is not allowed by CORS'));
+      const originError = new Error('Origin is not allowed by CORS');
+      originError.status = 403;
+      originError.code = 'CORS_REJECTED';
+      callback(originError);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'X-CSRF-Token',
+      'Idempotency-Key',
+    ],
   })
 );
 
@@ -57,6 +75,19 @@ app.use(createSessionMiddleware());
 // Attach authenticated user identity (req.userId, req.userRole, req.isAuthenticated)
 // to every request for downstream ownership validation (Chunk 4.3)
 app.use(identifyUser);
+
+// CSRF protection for state-changing requests (TRD §10.5): Origin/Referer
+// allow-list plus a session-issued double-submit token.
+app.use(
+  createCsrfProtection({
+    allowedOrigins,
+    enabled: config.csrfProtection,
+  })
+);
+
+// General API rate limit (TRD §10.11, §12.5). Mounted after identifyUser so the
+// limiter can key authenticated traffic per account instead of shared IPs.
+app.use('/api', rateLimiters.general);
 
 // Health Check API (TRD §3.1 & Section 13)
 app.get('/api/health', (req, res) => {
@@ -73,8 +104,8 @@ app.get('/api/health', (req, res) => {
 });
 
 // Public service status used by the maintenance banner (PRD §3.7).
-app.get('/api/system/status', (req, res) => {
-  const system = getSystemStatus();
+app.get('/api/system/status', async (req, res) => {
+  const system = await getSystemStatus();
   res.status(200).json({
     success: true,
     data: {
@@ -94,22 +125,20 @@ app.use('/api/files', enforceMaintenance, enforceAccountStatus, filesRoutes);
 app.use('/api/jobs', enforceMaintenance, enforceAccountStatus, jobsRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/account', enforceMaintenance, enforceAccountStatus, accountRoutes);
+app.use('/api/consents', enforceMaintenance, consentRoutes);
+app.use('/api/reports', enforceMaintenance, enforceAccountStatus, reportRoutes);
 
 // Central 404 handler
 app.use((req, res) => {
-  res.status(404).json({
-    error: 'NOT_FOUND',
+  sendError(res, {
+    status: 404,
+    code: 'NOT_FOUND',
     message: `Route ${req.method} ${req.originalUrl} not found`,
+    requestId: req.id,
   });
 });
 
-// Central Error handler (Structured error responses, never expose stack traces)
-app.use((err, req, res, next) => {
-  logger.error('Unhandled Server Error', { error: err.message });
-  res.status(err.status || 500).json({
-    error: 'INTERNAL_SERVER_ERROR',
-    message: config.env === 'production' ? 'An unexpected error occurred' : err.message,
-  });
-});
+// Central Error handler (structured envelope, request id, no stack traces)
+app.use(handleError);
 
 export default app;

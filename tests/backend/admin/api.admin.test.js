@@ -30,16 +30,18 @@ beforeAll(async () => {
   });
   await pollJob(userAgent, job.body.jobId);
 
-  // A second job with truncated JSON exercises the failure log and categories.
+  // Upload validation rejects malformed files up front, so the failure log is
+  // exercised with a valid workbook whose `_id` column cannot be converted to
+  // BSON (TRD §7.10). The worker fails the job after validation succeeds.
   const brokenUpload = await upload(
     userAgent,
-    Buffer.from('{ "truncated": '),
-    'broken.json'
+    await xlsxBuffer({ rows: [['_id', 'Name'], ['not-an-object-id', 'Alpha']] }),
+    'broken.xlsx'
   );
   const brokenJob = await userAgent.post('/api/converter/jobs').send({
     tempId: brokenUpload.body.file.tempId,
-    originalName: 'broken.json',
-    direction: 'json-excel',
+    originalName: 'broken.xlsx',
+    direction: 'excel-bson',
     consentAccepted: true,
   });
   const failedJob = await pollJob(userAgent, brokenJob.body.jobId);
@@ -82,7 +84,7 @@ describe('dashboard and metrics', () => {
       verificationRate: expect.any(Number),
       storageUsedBytes: expect.any(Number),
     });
-    expect(response.body.data.directionSplit.length).toBe(4);
+    expect(response.body.data.directionSplit.length).toBe(5);
     expect(response.body.data.weekly.length).toBe(7);
     expect(response.body.data.system.maintenanceMode).toBe(false);
   });
@@ -151,14 +153,19 @@ describe('user directory governance', () => {
       .send({ reason: 'Automated test suspension' });
     expect(suspended.status).toBe(200);
     expect(suspended.body.changed).toBe(true);
+    // Both the first session and the second device are destroyed server-side.
+    expect(suspended.body.revokedSessions).toBeGreaterThanOrEqual(2);
 
     const blockedMe = await userAgent.get('/api/auth/me');
     expect(blockedMe.body.authenticated).toBe(false);
-    expect(blockedMe.body.blocked.status).toBe('suspended');
+    expect(blockedMe.body.blocked).toBeUndefined();
 
     const blockedJobs = await blockedSession.get('/api/jobs');
-    expect(blockedJobs.status).toBe(403);
-    expect(blockedJobs.body.error).toBe('ACCOUNT_SUSPENDED');
+    expect(blockedJobs.status).toBe(401);
+    expect(blockedJobs.body.error).toBe('UNAUTHORIZED');
+
+    const blockedAccount = await blockedSession.get('/api/account');
+    expect(blockedAccount.status).toBe(401);
 
     const reactivated = await adminAgent.post(`/api/admin/users/${target.publicId}/reactivate`);
     expect(reactivated.status).toBe(200);

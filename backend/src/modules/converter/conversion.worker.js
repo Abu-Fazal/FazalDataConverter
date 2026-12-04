@@ -4,17 +4,103 @@ import crypto from 'crypto';
 import { config } from '../../core/config/backend.config.js';
 import { logger } from '../../core/logger/logger.service.js';
 import { purgeTempFile } from '../storage/cleanup.service.js';
-import { verifyConversionOutput } from '../output-verification/output-verification.service.js';
+import {
+  verifyExcelToJson,
+  verifyJsonToExcel,
+  verifyExcelToBson,
+  verifyBsonToExcel,
+  verifyExtractedJson,
+} from '../output-verification/output-verification.service.js';
 import { jobManager } from '../../core/queue/queue.manager.js';
 import { fileVault } from '../storage/storage.service.js';
+import { saveFileRecord } from '../storage/file.repository.js';
+import { persistJob } from '../history/history.service.js';
+import { userUsage } from '../history/capacity.service.js';
+import { isDbReady } from '../history/conversion.repository.js';
+import { remoteStorageEnabled, persistOutputObject } from '../storage/output-storage.service.js';
 import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
 import { convertExcelToBson } from './excelToBson.js';
+import { convertBsonToExcel } from './bsonToExcel.js';
+import { buildStoreZip } from './zipArchive.js';
 import { extractStaticJsData } from './jsStaticExtractor.js';
 import { validateWorkbook, validateJsonInput } from './validationEngine.js';
 
 const PREVIEW_CHAR_LIMIT = 6000;
+// Vercel caps this function at 60 s (vercel.json). Leave headroom so a timed-out
+// job can be marked failed and persisted before the platform kills the process.
+const SERVERLESS_FUNCTION_MAX_MS = 60_000;
+const SERVERLESS_TIMEOUT_HEADROOM_MS = 5_000;
+const inFlightJobs = new Set();
+
+/** Effective execution timeout: configured limit, capped on serverless. */
+export function resolveExecutionTimeoutMs({
+  isServerless = config.isServerless,
+  configuredSeconds = config.jobTimeoutSeconds,
+} = {}) {
+  const configuredMs = Math.max(1, Number(configuredSeconds) || 1) * 1000;
+  return isServerless
+    ? Math.min(configuredMs, SERVERLESS_FUNCTION_MAX_MS - SERVERLESS_TIMEOUT_HEADROOM_MS)
+    : configuredMs;
+}
+
+/** True once a job has been cancelled, failed or completed (or has vanished). */
+function jobHasStopped(jobId) {
+  const job = jobManager.getJob(jobId);
+  return !job || job.status !== 'processing';
+}
+
+/**
+ * Runs `execute` with a hard time limit. On timeout the job is failed durably
+ * with ERR_JOB_TIMEOUT; the still-running executor will hit the stopped checks
+ * at its next stage boundary and discard any partial output.
+ */
+export async function executeWithTimeout(jobId, execute, timeoutMs = resolveExecutionTimeoutMs()) {
+  let timer;
+  try {
+    await Promise.race([
+      execute(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error(
+            `The conversion exceeded the ${Math.round(timeoutMs / 1000)}s time limit.`,
+          );
+          error.code = 'ERR_JOB_TIMEOUT';
+          reject(error);
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } catch (error) {
+    if (error?.code !== 'ERR_JOB_TIMEOUT') throw error;
+
+    const job = jobManager.getJob(jobId);
+    if (job && !['completed', 'failed', 'cancelled'].includes(job.status)) {
+      const startedAt = job.startedAt ? new Date(job.startedAt).getTime() : Date.now();
+      jobManager.failJob(jobId, error.message, {
+        direction: job.request?.direction,
+        mode: job.request?.mode,
+        targetFormat: job.request?.targetFormat,
+        diagnostics: [
+          {
+            severity: 'fatal',
+            code: 'ERR_JOB_TIMEOUT',
+            detail: error.message,
+            resolution: 'Retry with a smaller file or when the server is less busy.',
+          },
+        ],
+        counts: { totalElements: 0, fatal: 1, recoverable: 0, warnings: 0 },
+        integrityScore: 0,
+        durationMs: Date.now() - startedAt,
+      });
+      await persistJob(jobManager.getJob(jobId));
+    }
+    logger.error('Async conversion timed out', { jobId, timeoutMs });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function yieldToEventLoop() {
   return new Promise((resolve) => setTimeout(resolve, 15));
@@ -30,6 +116,15 @@ function truncatePreview(value) {
 
 function baseName(filename) {
   return path.basename(filename, path.extname(filename));
+}
+
+/**
+ * Advances the in-memory state machine and snapshots it to Mongo so the last
+ * known progress/stage survives an invocation or restart (P5.1).
+ */
+async function advance(jobId, progress, stage) {
+  jobManager.updateProgress(jobId, progress, stage);
+  await persistJob(jobManager.getJob(jobId));
 }
 
 function countRowsFromJsonData(data) {
@@ -69,23 +164,6 @@ function workbookPreview(converted) {
   return truncatePreview({ sheet: firstSheet.name, dimension: firstSheet.dimension, rows });
 }
 
-function manualVerification(converted) {
-  return {
-    verified: true,
-    coveragePct: 100,
-    checks: [
-      { name: 'json_structure', passed: true },
-      {
-        name: 'data_integrity',
-        passed: true,
-        sheetCount: converted.sheetCount || converted.sheets?.length || 0,
-      },
-    ],
-    warnings: [],
-    errors: [],
-  };
-}
-
 async function validateSource(direction, filePath, originalName, overrides = []) {
   if (direction === 'excel-json' || direction === 'excel-bson') {
     return validateWorkbook(filePath, originalName, overrides);
@@ -102,15 +180,11 @@ async function runJsonExcelJob(job, request, startedAt, validation) {
   const outputName = `excel-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.xlsx`;
   const outputPath = path.join(path.resolve(config.tempStoragePath), outputName);
 
-  jobManager.updateProgress(job.id, 55, 'Writing Excel workbook');
+  await advance(job.id, 55, 'Writing Excel workbook');
   const result = await convertJsonToExcel(jsonData, outputPath);
 
-  jobManager.updateProgress(job.id, 80, 'Verifying output');
-  const verification = await verifyConversionOutput({
-    outputFilePath: outputPath,
-    sourceFormat: 'json',
-    targetFormat: 'xlsx',
-  });
+  await advance(job.id, 80, 'Verifying output');
+  const verification = await verifyJsonToExcel({ jsonData, outputFilePath: outputPath });
   const stats = await fs.stat(outputPath);
 
   return {
@@ -141,14 +215,13 @@ async function runExcelBsonJob(job, request, startedAt, validation) {
   const outputName = `bson-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.bson`;
   const outputPath = path.join(path.resolve(config.tempStoragePath), outputName);
 
-  jobManager.updateProgress(job.id, 55, 'Serializing BSON documents');
+  await advance(job.id, 55, 'Serializing BSON documents');
   const result = await convertExcelToBson(job.tempFilePath, outputPath);
 
-  jobManager.updateProgress(job.id, 80, 'Verifying output');
-  const verification = await verifyConversionOutput({
+  await advance(job.id, 80, 'Verifying output');
+  const verification = await verifyExcelToBson({
+    sourceFilePath: job.tempFilePath,
     outputFilePath: outputPath,
-    sourceFormat: 'xlsx',
-    targetFormat: 'bson',
   });
 
   return {
@@ -175,6 +248,69 @@ async function runExcelBsonJob(job, request, startedAt, validation) {
   };
 }
 
+async function runBsonExcelJob(job, request, startedAt, validation) {
+  const tempDir = path.resolve(config.tempStoragePath);
+  const xlsxPath = path.join(tempDir, `bson-excel-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.xlsx`);
+  const exportBase = baseName(job.originalFileName);
+  const workbookFileName = `${exportBase}.xlsx`;
+  const sidecarFileName = `${exportBase}.metadata.json`;
+
+  await advance(job.id, 55, 'Writing Excel workbook');
+  const converted = await convertBsonToExcel(job.tempFilePath, xlsxPath, {
+    originalFilename: job.originalFileName,
+    workbookFileName,
+  });
+
+  await advance(job.id, 70, 'Packaging workbook and metadata');
+  const workbookBuffer = await fs.readFile(xlsxPath);
+  const sidecarBuffer = Buffer.from(JSON.stringify(converted.sidecar, null, 2), 'utf-8');
+  const zipBuffer = buildStoreZip([
+    { name: workbookFileName, data: workbookBuffer },
+    { name: sidecarFileName, data: sidecarBuffer },
+  ]);
+  const zipPath = path.join(tempDir, `bson-excel-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.zip`);
+  await fs.writeFile(zipPath, zipBuffer);
+
+  await advance(job.id, 80, 'Verifying output');
+  const verification = await verifyBsonToExcel({
+    sourceFilePath: job.tempFilePath,
+    outputFilePath: xlsxPath,
+    sidecar: converted.sidecar,
+    originalName: workbookFileName,
+    expectedConversionId: converted.sidecar.conversionId,
+  });
+
+  await purgeTempFile(xlsxPath);
+  await purgeTempFile(converted.sidecarPath);
+
+  return {
+    summary: {
+      direction: request.direction,
+      mode: request.mode,
+      targetFormat: 'zip',
+      filename: `${exportBase}.zip`,
+      mimeType: 'application/zip',
+      sizeBytes: zipBuffer.length,
+      durationMs: Date.now() - startedAt,
+      sheetCount: converted.sheetCount,
+      sheets: converted.sheets,
+      rowCount: converted.rowCount,
+      cellCount: validation.counts.totalElements,
+      verification,
+      diagnostics: validation.diagnostics,
+      counts: validation.counts,
+      integrityScore: validation.integrityScore,
+      preview: truncatePreview({
+        sheets: converted.sheets,
+        sheetCount: converted.sheetCount,
+        files: [workbookFileName, sidecarFileName],
+      }),
+    },
+    outputPath: zipPath,
+    payload: null,
+  };
+}
+
 async function runJsExtractionJob(job, request, startedAt) {
   const result = await extractStaticJsData(job.tempFilePath, false);
   const payload = JSON.stringify(result.data, null, 2);
@@ -192,13 +328,7 @@ async function runJsExtractionJob(job, request, startedAt) {
       sheets: [],
       rowCount: result.count,
       cellCount: null,
-      verification: {
-        verified: true,
-        coveragePct: 100,
-        checks: [{ name: 'static_ast_extraction', passed: true, count: result.count }],
-        warnings: [],
-        errors: [],
-      },
+      verification: verifyExtractedJson({ extracted: result }),
       diagnostics: [],
       counts: { totalElements: result.count, fatal: 0, recoverable: 0, warnings: 0 },
       integrityScore: 100,
@@ -212,8 +342,25 @@ async function runJsExtractionJob(job, request, startedAt) {
 /**
  * Runs a queued conversion job and publishes real progress stages through
  * the job manager (TRD §10.8, §7.15).
+ *
+ * Idempotent start: terminal jobs and jobs already executing in this process
+ * are skipped, so a duplicated queue call cannot produce a second output.
  */
-export async function runConversionJob(jobId) {
+export async function runConversionJob(jobId, { timeoutMs } = {}) {
+  const job = jobManager.getJob(jobId);
+  if (!job || !job.request) return;
+  if (['completed', 'failed', 'cancelled'].includes(job.status)) return;
+  if (inFlightJobs.has(jobId)) return;
+
+  inFlightJobs.add(jobId);
+  try {
+    await executeWithTimeout(jobId, () => executeConversionJob(jobId), timeoutMs);
+  } finally {
+    inFlightJobs.delete(jobId);
+  }
+}
+
+async function executeConversionJob(jobId) {
   const job = jobManager.getJob(jobId);
   if (!job || !job.request) return;
 
@@ -221,7 +368,7 @@ export async function runConversionJob(jobId) {
   const startedAt = Date.now();
 
   try {
-    jobManager.updateProgress(jobId, 8, 'Validating input');
+    await advance(jobId, 8, 'Validating input');
     const validation = await validateSource(
       request.direction,
       job.tempFilePath,
@@ -244,28 +391,31 @@ export async function runConversionJob(jobId) {
           durationMs: Date.now() - startedAt,
         },
       );
+      await persistJob(jobManager.getJob(jobId));
       return;
     }
 
-    if (jobManager.getJob(jobId)?.status === 'cancelled') return;
+    if (jobHasStopped(jobId)) return;
 
-    jobManager.updateProgress(jobId, 25, 'Reading source structure');
+    await advance(jobId, 25, 'Reading source structure');
     await yieldToEventLoop();
-    if (jobManager.getJob(jobId)?.status === 'cancelled') return;
+    if (jobHasStopped(jobId)) return;
 
     let output;
 
     if (request.direction === 'json-excel') {
-      jobManager.updateProgress(jobId, 45, 'Mapping rows to worksheets');
+      await advance(jobId, 45, 'Mapping rows to worksheets');
       await yieldToEventLoop();
       output = await runJsonExcelJob(job, request, startedAt, validation);
     } else if (request.direction === 'excel-bson') {
       output = await runExcelBsonJob(job, request, startedAt, validation);
+    } else if (request.direction === 'bson-excel') {
+      output = await runBsonExcelJob(job, request, startedAt, validation);
     } else if (request.direction === 'js-extract') {
-      jobManager.updateProgress(jobId, 45, 'Extracting static data');
+      await advance(jobId, 45, 'Extracting static data');
       output = await runJsExtractionJob(job, request, startedAt);
     } else {
-      jobManager.updateProgress(jobId, 45, 'Extracting cell values');
+      await advance(jobId, 45, 'Extracting cell values');
       await yieldToEventLoop();
 
       let converted;
@@ -289,8 +439,17 @@ export async function runConversionJob(jobId) {
         ? converted.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0)
         : Object.values(converted.data).reduce((sum, rows) => sum + rows.length, 0);
 
-      jobManager.updateProgress(jobId, 80, 'Verifying output');
+      await advance(jobId, 80, 'Verifying output');
       await yieldToEventLoop();
+
+      const verification = await verifyExcelToJson({
+        sourceFilePath: job.tempFilePath,
+        mode: request.mode,
+        converted,
+        selectedSheets: request.sheets,
+        overrides: request.overrides,
+        originalName: job.originalFileName,
+      });
 
       output = {
         summary: {
@@ -307,7 +466,7 @@ export async function runConversionJob(jobId) {
             : converted.sheets,
           rowCount,
           cellCount: validation.counts.totalElements,
-          verification: manualVerification(converted),
+          verification,
           diagnostics: validation.diagnostics,
           counts: validation.counts,
           integrityScore: validation.integrityScore,
@@ -318,14 +477,14 @@ export async function runConversionJob(jobId) {
       };
     }
 
-    if (jobManager.getJob(jobId)?.status === 'cancelled') {
+    if (jobHasStopped(jobId)) {
       if (output.outputPath) await purgeTempFile(output.outputPath);
       return;
     }
 
-    jobManager.updateProgress(jobId, 94, 'Finalizing output');
+    await advance(jobId, 94, 'Finalizing output');
     await yieldToEventLoop();
-    if (jobManager.getJob(jobId)?.status === 'cancelled') {
+    if (jobHasStopped(jobId)) {
       if (output.outputPath) await purgeTempFile(output.outputPath);
       return;
     }
@@ -345,6 +504,7 @@ export async function runConversionJob(jobId) {
           },
         ],
       });
+      await persistJob(jobManager.getJob(jobId));
       return;
     }
 
@@ -354,15 +514,60 @@ export async function runConversionJob(jobId) {
       outputPath: output.outputPath,
     });
 
-    if (job.userId != null) {
+    const persistableOwner = job.userId != null && job.saved !== false;
+    let quotaAllows = false;
+    if (persistableOwner) {
+      const usage = await userUsage(job.userId);
+      quotaAllows = usage.usedBytes + (output.summary.sizeBytes || 0) <= usage.quotaBytes;
+    }
+
+    const recorded = await persistJob(jobManager.getJob(jobId));
+
+    // Permanent outputs only exist for saved records that still fit the quota.
+    // When the DB is down (dev/tests) the vault itself is the permanent store.
+    const persistable =
+      persistableOwner && quotaAllows && (Boolean(recorded) || !isDbReady());
+
+    let storedKey = output.outputPath || null;
+    if (persistable && remoteStorageEnabled()) {
+      const stored = await persistOutputObject({
+        ownerId: job.userId,
+        jobId,
+        filePath: output.outputPath,
+        payload: output.payload,
+        fileName: output.summary.filename,
+        mimeType: output.summary.mimeType,
+      });
+      if (stored) {
+        storedKey = stored.r2Key;
+        jobManager.setOutputObjectKey(jobId, stored.r2Key);
+        // R2 is now canonical for this output; release the local temp copy.
+        if (output.outputPath) await purgeTempFile(output.outputPath);
+        await persistJob(jobManager.getJob(jobId));
+      }
+    }
+
+    if (persistable) {
+      const outputBytes = output.summary.sizeBytes || 0;
       fileVault.register({
-        filePath: output.outputPath || `memory:${jobId}`,
+        filePath: storedKey || `memory:${jobId}`,
         ownerId: job.userId,
         kind: 'output',
-        sizeBytes: output.summary.sizeBytes || 0,
+        sizeBytes: outputBytes,
         fileName: output.summary.filename || '',
         jobId,
       });
+
+      if (storedKey) {
+        await saveFileRecord({
+          userId: job.userId,
+          conversionId: recorded?._id ?? null,
+          role: 'output',
+          r2Key: storedKey,
+          sizeBytes: outputBytes,
+          mimeType: output.summary.mimeType,
+        });
+      }
     }
 
     // Registered-user sources stay in the vault until the user deletes them
@@ -372,6 +577,13 @@ export async function runConversionJob(jobId) {
       await purgeTempFile(job.tempFilePath);
     }
   } catch (error) {
+    // A cancel/timeout may have purged the source mid-read; the terminal state
+    // is already persisted by whoever stopped the job, so just exit quietly.
+    if (jobHasStopped(jobId)) {
+      logger.info('Conversion stopped before completion', { jobId, error: error.message });
+      return;
+    }
+
     logger.error('Async conversion job crashed', { jobId, error: error.message });
     jobManager.failJob(jobId, error.message, {
       direction: request.direction,
@@ -389,5 +601,6 @@ export async function runConversionJob(jobId) {
       integrityScore: 0,
       durationMs: Date.now() - startedAt,
     });
+    await persistJob(jobManager.getJob(jobId));
   }
 }

@@ -1,0 +1,32 @@
+{
+  "$comment": "Known high/critical advisories accepted for now (Phase 9, P0.4). CI fails on any NEW high/critical advisory. Do not add an entry without a remediation note. Re-audit when the listed fix lands.",
+  "generatedAt": "2026-12-02",
+  "advisories": {
+    "GHSA-34x7-hfp2-rc4v": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump (breaking) scheduled for P6.",
+    "GHSA-8qq5-rm4j-mr97": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-83g3-92jg-28cx": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-qffp-2rhf-9h96": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-9ppj-qmqm-q256": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-r6q2-hw4h-h46w": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-vmf3-w455-68vh": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-w8wr-v893-vjvp": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-23hp-3jrh-7fpw": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-8x88-c5mf-7j5w": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-gvwx-54wh-qm9j": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-r292-9mhp-454m": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-mhqm-9wj8-w7r4": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-hqgx-p3r3-2cfg": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-gvrf-jx37-rjv5": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-wpwg-r92p-fjjh": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-qv2w-fc3h-pm27": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-mpg7-vg3p-wc3m": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-ffhw-4r4q-5cwv": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-7c32-79xj-j3jp": "tar@<=8.0.1 transitive via bcrypt -> @mapbox/node-pre-gyp. Fix: bcrypt major bump scheduled for P6.",
+    "GHSA-5gmw-xhrv-c9v3": "tinypool@<=2.1.1 transitive via vitest. Fix: vitest 4 major bump scheduled for P8.",
+    "GHSA-85c8-ppgw-ccpr": "tinypool@<=2.1.1 transitive via vitest. Fix: vitest 4 major bump scheduled for P8.",
+    "GHSA-82fw-gwwq-j7x9": "@vitest/mocker@<=4.1.11 via vitest. Fix: vitest 4 major bump scheduled for P8. Dev-only dependency.",
+    "GHSA-4r6h-8v6p-xvw6": "xlsx has no upstream fix. Fix: migrate spreadsheet reads to exceljs scheduled for P3.",
+    "GHSA-5pgg-2g8v-p4x9": "xlsx has no upstream fix. Fix: migrate spreadsheet reads to exceljs scheduled for P3.",
+    "GHSA-mrhx-c7xc-m3w5": "zod@<4.6.6 memory exhaustion. Fix: zod 4 major bump scheduled for P3/P6."
+  }
+}

@@ -1,25 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import xlsx from 'xlsx';
+import { excelReadOptions, readExcelCell } from '../../../../shared/modules/converter/excelDate.js';
 
 const PREVIEW_ROW_LIMIT = 8;
 
-function normalizeCellValue(cell) {
+function normalizeCellValue(cell, date1904) {
   if (!cell || cell.v === undefined) return null;
-
-  if (cell.t === 'd' && cell.v instanceof Date) return cell.v.toISOString();
-  if (cell.t === 'e') return null;
-
-  return cell.v;
+  return readExcelCell(cell, { date1904 }).value;
 }
 
-function cellType(cell) {
+function cellType(cell, date1904) {
   if (!cell || cell.v === undefined) return 'empty';
-  if (cell.t === 'n') return 'number';
-  if (cell.t === 'b') return 'boolean';
-  if (cell.t === 'd') return 'date';
-  if (cell.t === 'e') return 'error';
-  return 'string';
+  return readExcelCell(cell, { date1904 }).type;
 }
 
 function sheetVisibility(workbook, sheetName, index) {
@@ -36,12 +29,8 @@ function sheetVisibility(workbook, sheetName, index) {
  * sheet selector (PRD §6.9.3, TRD §7.3).
  */
 export function inspectWorkbook(filePath, originalName = 'workbook.xlsx') {
-  const workbook = xlsx.readFile(filePath, {
-    cellFormula: true,
-    cellDates: true,
-    cellStyles: true,
-    dense: false,
-  });
+  const workbook = xlsx.readFile(filePath, excelReadOptions());
+  const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
 
   const stats = fs.statSync(filePath);
   const sheets = [];
@@ -113,11 +102,12 @@ export function inspectWorkbook(filePath, originalName = 'workbook.xlsx') {
       const address = xlsx.utils.encode_cell({ r: range.s.r, c: C });
       const cell = worksheet[address];
       const fallback = `Column_${C + 1}`;
+      const headerValue = normalizeCellValue(cell, date1904);
       headers.push({
         address,
         column: xlsx.utils.encode_col(C),
-        value: cell && cell.v !== undefined ? String(cell.v) : fallback,
-        type: cellType(cell),
+        value: headerValue === null ? fallback : String(headerValue),
+        type: cellType(cell, date1904),
       });
     }
 
@@ -131,8 +121,8 @@ export function inspectWorkbook(filePath, originalName = 'workbook.xlsx') {
         cells.push({
           address,
           column: xlsx.utils.encode_col(C),
-          value: normalizeCellValue(cell),
-          type: cellType(cell),
+          value: normalizeCellValue(cell, date1904),
+          type: cellType(cell, date1904),
         });
       }
       previewRows.push({ index: R + 1, cells });

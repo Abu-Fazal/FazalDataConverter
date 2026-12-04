@@ -89,9 +89,9 @@ describe('upload validation', () => {
     const agent = request.agent(app);
     const response = await upload(agent, Buffer.from('hello'), 'notes.txt');
 
-    expect(response.status).toBe(400);
-    expect(response.body.error).toBe('UPLOAD_ERROR');
-    expect(response.body.message).toMatch(/UNSUPPORTED_FORMAT/);
+    expect(response.status).toBe(415);
+    expect(response.body.error).toBe('UNSUPPORTED_MEDIA_TYPE');
+    expect(response.body.message).toMatch(/not supported/i);
   });
 
   it('enforces the configured size ceiling', async () => {
@@ -134,7 +134,7 @@ describe('upload validation', () => {
       .post('/api/converter/discard')
       .send({ tempId: uploaded.body.file.tempId });
     expect(discard.status).toBe(403);
-    expect(discard.body.error).toBe('FORBIDDEN');
+    expect(discard.body.error).toBe('UPLOAD_FORBIDDEN');
   });
 });
 

@@ -21,10 +21,21 @@ class JobManager {
       targetFormat: details.targetFormat || 'unknown',
       fileSizeBytes: details.fileSizeBytes || 0,
       tempFilePath: details.tempFilePath || null,
+      // Canonical R2 object keys once the bytes leave the local temp dir (P2.2).
+      r2OriginalKey: details.r2OriginalKey || null,
+      r2ConvertedKey: details.r2ConvertedKey || null,
       userId: details.userId ?? null,
+      // Guest jobs are bound to the session that uploaded the source (P6.1).
+      sessionId: details.sessionId || null,
       request: details.request || null,
+      // false when the save was refused by the history/quota limits (TRD §9.7);
+      // the job still runs, it just never becomes a permanent record.
+      saved: details.saved !== false,
       result: null,
       error: null,
+      startedAt: null,
+      finishedAt: null,
+      lastHeartbeatAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -43,45 +54,72 @@ class JobManager {
 
   updateProgress(jobId, progress, stage) {
     const job = this.jobs.get(jobId);
-    if (!job || job.status === 'cancelled') return;
+    if (!job || job.status === 'cancelled' || job.status === 'completed' || job.status === 'failed') return;
 
     job.status = progress >= 100 ? 'completed' : 'processing';
     job.progress = Math.min(100, Math.max(0, progress));
     if (stage) job.stage = stage;
+    if (!job.startedAt) job.startedAt = new Date().toISOString();
+    job.lastHeartbeatAt = new Date().toISOString();
+    job.updatedAt = job.lastHeartbeatAt;
+  }
+
+  setOriginalObjectKey(jobId, key) {
+    const job = this.jobs.get(jobId);
+    if (!job) return null;
+    job.r2OriginalKey = key || null;
     job.updatedAt = new Date().toISOString();
+    return job;
+  }
+
+  setOutputObjectKey(jobId, key) {
+    const job = this.jobs.get(jobId);
+    if (!job) return null;
+    job.r2ConvertedKey = key || null;
+    job.updatedAt = new Date().toISOString();
+    return job;
   }
 
   completeJob(jobId, result) {
     const job = this.jobs.get(jobId);
-    if (!job || job.status === 'cancelled') return;
+    if (!job || ['completed', 'failed', 'cancelled'].includes(job.status)) return;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'completed';
     job.progress = 100;
     job.stage = 'Completed';
     job.result = result;
-    job.updatedAt = new Date().toISOString();
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
+    job.updatedAt = finishedAt;
     logger.info('Async job marked complete', { jobId });
   }
 
   failJob(jobId, errorMessage, result = null) {
     const job = this.jobs.get(jobId);
-    if (!job) return;
+    if (!job || ['completed', 'cancelled'].includes(job.status)) return;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'failed';
     job.error = errorMessage;
     job.stage = 'Failed';
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
     if (result !== null) job.result = result;
-    job.updatedAt = new Date().toISOString();
+    job.updatedAt = finishedAt;
     logger.error('Async job failed', { jobId, error: errorMessage });
   }
 
   async cancelJob(jobId) {
     const job = this.jobs.get(jobId);
-    if (!job) return null;
+    if (!job || !['pending', 'processing'].includes(job.status)) return null;
 
+    const finishedAt = new Date().toISOString();
     job.status = 'cancelled';
     job.stage = 'Cancelled by user';
-    job.updatedAt = new Date().toISOString();
+    job.finishedAt = finishedAt;
+    job.lastHeartbeatAt = finishedAt;
+    job.updatedAt = finishedAt;
 
     if (job.tempFilePath) {
       await purgeTempFile(job.tempFilePath);

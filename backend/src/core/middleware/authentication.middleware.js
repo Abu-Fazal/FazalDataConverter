@@ -1,5 +1,6 @@
 import { logger } from '../logger/logger.service.js';
 import { jobManager } from '../queue/queue.manager.js';
+import { findRecordedByJobId } from '../../modules/history/conversion.repository.js';
 
 /**
  * Server-Side Ownership Validation Middleware (PRD §3.1-3.4, §9.2; TRD §4.3, §9.3, §12.4)
@@ -94,14 +95,32 @@ export function requireOwnership(getOwnerId) {
 }
 
 /**
- * Ownership guard for in-memory conversion jobs (jobManager).
+ * Administrators may review conversion metadata but never file contents
+ * (PRD §8.2, P6.1). Apply before ownership checks on content routes.
+ */
+export function denyAdminFileContent(req, res, next) {
+  if (req.userRole === 'admin') {
+    return res.status(403).json({
+      error: 'ADMIN_METADATA_ONLY',
+      message: 'Administrators can review conversion metadata but not file contents.',
+    });
+  }
+  next();
+}
+
+/**
+ * Ownership guard for conversion jobs (jobManager) with a durable fallback.
  *
- * - 404 if the job does not exist
+ * - 404 if neither a live job nor a stored conversion exists
  * - Admin bypass
  * - Guest jobs (job.userId === null) are only accessible to guest sessions
- * - Registered users may only access their own jobs (job.userId === req.userId)
+ * - Registered users may only access their own jobs
+ *
+ * After a restart the in-memory job is gone, so ownership is checked against
+ * the recorded conversion; the matched document is attached as
+ * `req.recordedConversion`.
  */
-export function requireJobOwnership(req, res, next) {
+export async function requireJobOwnership(req, res, next) {
   const { jobId } = req.params;
 
   if (!jobId) {
@@ -113,35 +132,72 @@ export function requireJobOwnership(req, res, next) {
 
   const job = jobManager.getJob(jobId);
 
-  if (!job) {
+  if (job) {
+    req.job = job;
+
+    if (req.userRole === 'admin') {
+      return next();
+    }
+
+    const jobOwnerId = job.userId == null ? null : String(job.userId);
+
+    if (jobOwnerId === null) {
+      // Guest-owned transient job: only the guest session that created it may
+      // access it, so one visitor can never read another visitor's file.
+      const sameSession = Boolean(job.sessionId)
+        && String(job.sessionId) === String(req.sessionID || '');
+      if (req.isAuthenticated || !sameSession) {
+        return res.status(403).json({
+          error: 'FORBIDDEN',
+          message: 'You do not have permission to access this job.',
+        });
+      }
+      return next();
+    }
+
+    if (!req.isAuthenticated || String(jobOwnerId) !== req.userId) {
+      logger.warn('Job ownership validation failed', {
+        userId: req.userId,
+        jobId,
+        jobOwnerId,
+      });
+
+      return res.status(403).json({
+        error: 'FORBIDDEN',
+        message: 'You do not have permission to access this job.',
+      });
+    }
+
+    return next();
+  }
+
+  let recorded = null;
+  try {
+    recorded = await findRecordedByJobId(jobId);
+  } catch (error) {
+    logger.warn('Recorded job lookup failed', { jobId, error: error.message });
+  }
+
+  if (!recorded) {
     return res.status(404).json({
       error: 'JOB_NOT_FOUND',
       message: `No job found with ID: ${jobId}`,
     });
   }
 
+  req.job = null;
+  req.recordedConversion = recorded;
+
   if (req.userRole === 'admin') {
     return next();
   }
 
-  const jobOwnerId = job.userId == null ? null : String(job.userId);
-
-  if (jobOwnerId === null) {
-    // Guest-owned transient job: only a guest session may access it
-    if (req.isAuthenticated) {
-      return res.status(403).json({
-        error: 'FORBIDDEN',
-        message: 'You do not have permission to access this job.',
-      });
-    }
-    return next();
-  }
-
-  if (!req.isAuthenticated || String(jobOwnerId) !== req.userId) {
-    logger.warn('Job ownership validation failed', {
+  const recordedOwnerId = recorded.userId == null ? null : String(recorded.userId);
+  if (!req.isAuthenticated || recordedOwnerId === null || recordedOwnerId !== req.userId) {
+    logger.warn('Recorded job ownership validation failed', {
       userId: req.userId,
       jobId,
-      jobOwnerId,
+      jobOwnerId: recordedOwnerId,
     });
 
     return res.status(403).json({
@@ -150,5 +206,5 @@ export function requireJobOwnership(req, res, next) {
     });
   }
 
-  next();
+  return next();
 }

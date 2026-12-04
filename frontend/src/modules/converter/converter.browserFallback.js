@@ -6,27 +6,57 @@
  * uploaded file is evaluated and nothing leaves the browser.
  */
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+import {
+  builtinDateFormatCode,
+  formatExcelSerialDate,
+} from '../../../../shared/modules/converter/excelDate.js';
+import { normalizeCellStyle } from '../../../../shared/modules/converter/excelStyle.js';
+
+export const HARD_MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+function formatLimitMb(limitBytes) {
+  return `${Math.round((limitBytes / (1024 * 1024)) * 100) / 100} MB`;
+}
+
+/**
+ * Effective upload limit: the admin-configured cap (exposed as `maxFileSizeMb`
+ * by /api/system/status) clamped to the hard 50 MB product maximum.
+ */
+export function resolveFileSizeLimitBytes(maxFileSizeMb) {
+  const mb = Number(maxFileSizeMb);
+  if (!Number.isFinite(mb) || mb <= 0) return HARD_MAX_FILE_BYTES;
+  return Math.min(HARD_MAX_FILE_BYTES, Math.floor(mb * 1024 * 1024));
+}
+
+function effectiveLimitBytes(maxFileBytes) {
+  const bytes = Number(maxFileBytes);
+  if (!Number.isFinite(bytes) || bytes <= 0) return HARD_MAX_FILE_BYTES;
+  return Math.min(HARD_MAX_FILE_BYTES, Math.floor(bytes));
+}
 
 function hasDecompressionStream() {
   return typeof DecompressionStream === 'function';
 }
 
-export function getBrowserFallbackEligibility(file, { direction = 'excel-json', mode = 'normal' } = {}) {
+export function getBrowserFallbackEligibility(
+  file,
+  { direction = 'excel-json', mode = 'normal', maxFileBytes } = {},
+) {
   if (!file) return { eligible: false, reason: 'Select a source file first.' };
 
+  const limitBytes = effectiveLimitBytes(maxFileBytes);
   const extension = file.name.split('.').pop()?.toLowerCase();
   if (extension !== 'xlsx') {
-    return { eligible: false, reason: 'Browser fallback supports .xlsx files only.' };
+    return { eligible: false, reason: 'Browser processing supports .xlsx files only.' };
   }
   if (direction !== 'excel-json') {
-    return { eligible: false, reason: 'Browser fallback currently supports Excel to JSON only.' };
+    return { eligible: false, reason: 'Browser processing currently supports Excel to JSON only.' };
   }
   if (mode !== 'normal') {
-    return { eligible: false, reason: 'Browser fallback supports Normal Data JSON only.' };
+    return { eligible: false, reason: 'Browser processing supports Normal Data JSON only.' };
   }
-  if (file.size > MAX_FILE_BYTES) {
-    return { eligible: false, reason: 'The file exceeds the 50 MB limit.' };
+  if (file.size > limitBytes) {
+    return { eligible: false, reason: `The file exceeds the ${formatLimitMb(limitBytes)} limit.` };
   }
   if (!hasDecompressionStream()) {
     return { eligible: false, reason: 'This browser cannot decompress XLSX data locally.' };
@@ -146,7 +176,94 @@ function resolveSheetTarget(target) {
   return `xl/${target.replace(/^\.\//, '')}`;
 }
 
-function readCellValue(cell, sharedStrings) {
+function readDate1904(workbookDoc) {
+  const properties = workbookDoc.getElementsByTagName('workbookPr')[0];
+  const value = properties?.getAttribute('date1904');
+  return value === '1' || value === 'true';
+}
+
+const BUILTIN_NUMERIC_FORMATS = {
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%',
+  11: '0.00E+00',
+  48: '##0.0E+0',
+  49: '@',
+};
+
+function buildStyleDescriptors(stylesDoc) {
+  if (!stylesDoc) return [];
+
+  const custom = new Map();
+  for (const node of stylesDoc.getElementsByTagName('numFmt')) {
+    const id = Number(node.getAttribute('numFmtId'));
+    const code = node.getAttribute('formatCode');
+    if (Number.isFinite(id) && code) custom.set(id, code);
+  }
+
+  const fills = [];
+  const fillsNode = stylesDoc.getElementsByTagName('fills')[0];
+  if (fillsNode) {
+    for (const fill of fillsNode.getElementsByTagName('fill')) {
+      const pattern = fill.getElementsByTagName('patternFill')[0];
+      if (!pattern) {
+        fills.push({});
+        continue;
+      }
+      const foreground = pattern.getElementsByTagName('fgColor')[0];
+      const background = pattern.getElementsByTagName('bgColor')[0];
+      fills.push({
+        patternType: pattern.getAttribute('patternType'),
+        fgColor: foreground ? { rgb: foreground.getAttribute('rgb') } : null,
+        bgColor: background ? { rgb: background.getAttribute('rgb') } : null,
+      });
+    }
+  }
+
+  const descriptors = [];
+  const cellXfs = stylesDoc.getElementsByTagName('cellXfs')[0];
+  if (!cellXfs) return descriptors;
+  for (const xf of cellXfs.getElementsByTagName('xf')) {
+    const numFmtId = Number(xf.getAttribute('numFmtId') || 0);
+    const fillId = Number(xf.getAttribute('fillId') || 0);
+    const fill = fills[fillId] || {};
+    descriptors.push({
+      patternType: fill.patternType || null,
+      fgColor: fill.fgColor || null,
+      bgColor: fill.bgColor || null,
+      numberFormat: custom.get(numFmtId)
+        || builtinDateFormatCode(numFmtId)
+        || BUILTIN_NUMERIC_FORMATS[numFmtId]
+        || null,
+    });
+  }
+  return descriptors;
+}
+
+function buildStyleFormats(stylesDoc) {
+  return buildStyleDescriptors(stylesDoc).map((descriptor) => descriptor.numberFormat);
+}
+
+function readCellFormula(cell) {
+  // Shared-formula dependents carry no expression text of their own; skipping
+  // them matches the backend sidecar, which cannot resolve master references.
+  const node = cell.getElementsByTagName('f')[0];
+  if (!node) return null;
+  const expression = (node.textContent || '').trim();
+  return expression || null;
+}
+
+function normalizeIsoDate(raw) {
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?/);
+  if (!match) return raw;
+  if (!match[2]) return match[1];
+  return `${match[1]}T${match[2].length === 5 ? `${match[2]}:00` : match[2]}`;
+}
+
+function readCellValue(cell, sharedStrings, styleFormats, date1904) {
   const type = cell.getAttribute('t') || 'n';
   const valueNode = cell.getElementsByTagName('v')[0];
   const raw = valueNode ? valueNode.textContent : null;
@@ -159,10 +276,15 @@ function readCellValue(cell, sharedStrings) {
   if (type === 's') return sharedStrings[Number(raw)] ?? null;
   if (type === 'b') return raw === '1';
   if (type === 'e') return null;
-  if (type === 'str' || type === 'd') return raw;
+  if (type === 'd') return normalizeIsoDate(raw);
+  if (type === 'str') return raw;
 
   const number = Number(raw);
-  return Number.isFinite(number) ? number : raw;
+  if (!Number.isFinite(number)) return raw;
+
+  const styleIndex = Number(cell.getAttribute('s') || 0);
+  const formatted = formatExcelSerialDate(number, styleFormats[styleIndex] || null, { date1904 });
+  return formatted ? formatted.value : number;
 }
 
 function applyOverride(overrides, sheetName, address, value) {
@@ -170,7 +292,7 @@ function applyOverride(overrides, sheetName, address, value) {
   return overrides.has(key) ? coerceOverride(overrides.get(key)) : value;
 }
 
-function rowsToNormalData(sheetName, rows, maxColumns, overrides) {
+function rowsToNormalData(sheetName, rows, maxColumns, overrides, formulas, styles) {
   if (rows.length === 0) return { rows: [], totalCells: 0 };
 
   const headerRowIndex = Math.min(...rows.map((row) => row.index));
@@ -178,9 +300,19 @@ function rowsToNormalData(sheetName, rows, maxColumns, overrides) {
   const headers = [];
   const headerCounts = new Map();
 
+  const recordSidecar = (entry, address) => {
+    if (!entry) return;
+    const key = `${sheetName}!${address.toUpperCase()}`;
+    if (entry.formula) formulas[key] = entry.formula;
+    if (entry.style) styles[key] = entry.style;
+  };
+
   for (let column = 0; column < maxColumns; column += 1) {
     const address = `${columnToLetters(column)}${headerRowIndex}`;
-    const rawValue = applyOverride(overrides, sheetName, address, headerRow?.cells.get(column) ?? null);
+    const headerEntry = headerRow?.cells.get(column) ?? null;
+    recordSidecar(headerEntry, address);
+
+    const rawValue = applyOverride(overrides, sheetName, address, headerEntry?.value ?? null);
     let header = rawValue === null || rawValue === undefined ? '' : String(rawValue).trim();
     if (!header) header = `Column_${column + 1}`;
 
@@ -200,7 +332,10 @@ function rowsToNormalData(sheetName, rows, maxColumns, overrides) {
 
     for (let column = 0; column < maxColumns; column += 1) {
       const address = `${columnToLetters(column)}${row.index}`;
-      const value = applyOverride(overrides, sheetName, address, row.cells.get(column) ?? null);
+      const entry = row.cells.get(column) ?? null;
+      recordSidecar(entry, address);
+
+      const value = applyOverride(overrides, sheetName, address, entry?.value ?? null);
       if (value !== null && value !== undefined) {
         hasValue = true;
         totalCells += 1;
@@ -229,11 +364,12 @@ function columnToLetters(index) {
  * Reads workbook structure locally for the sheet selector and preview when
  * browser processing is selected, so the file is never uploaded.
  */
-export async function inspectXlsxInBrowser(file, { onProgress } = {}) {
+export async function inspectXlsxInBrowser(file, { onProgress, maxFileBytes } = {}) {
   if (!file || file.name.split('.').pop()?.toLowerCase() !== 'xlsx') {
     throw new Error('Local inspection supports .xlsx files only.');
   }
-  if (file.size > MAX_FILE_BYTES) throw new Error('The file exceeds the 50 MB limit.');
+  const limitBytes = effectiveLimitBytes(maxFileBytes);
+  if (file.size > limitBytes) throw new Error(`The file exceeds the ${formatLimitMb(limitBytes)} limit.`);
   if (!hasDecompressionStream()) throw new Error('This browser cannot inspect XLSX data locally.');
 
   onProgress?.(10);
@@ -241,12 +377,15 @@ export async function inspectXlsxInBrowser(file, { onProgress } = {}) {
   const workbookXml = await readEntry(zip, 'xl/workbook.xml');
   const relsXml = await readEntry(zip, 'xl/_rels/workbook.xml.rels');
   const sharedXml = await readEntry(zip, 'xl/sharedStrings.xml');
+  const stylesXml = await readEntry(zip, 'xl/styles.xml');
 
   if (!workbookXml || !relsXml) throw new Error('The workbook metadata is missing from the XLSX file.');
 
   const workbookDoc = parseXml(workbookXml, 'workbook');
   const relsDoc = parseXml(relsXml, 'workbook relationships');
   const sharedStrings = sharedXml ? buildSharedStrings(parseXml(sharedXml, 'shared strings')) : [];
+  const styleFormats = buildStyleFormats(stylesXml ? parseXml(stylesXml, 'styles') : null);
+  const date1904 = readDate1904(workbookDoc);
 
   const relTargets = new Map();
   for (const relationship of relsDoc.getElementsByTagName('Relationship')) {
@@ -297,7 +436,7 @@ export async function inspectXlsxInBrowser(file, { onProgress } = {}) {
         const address = cellNode.getAttribute('r');
         if (!address) continue;
         const column = columnIndexFromAddress(address);
-        const value = readCellValue(cellNode, sharedStrings);
+        const value = readCellValue(cellNode, sharedStrings, styleFormats, date1904);
         const hasFormula = cellNode.getElementsByTagName('f').length > 0;
         if (hasFormula) {
           formulaCells += 1;
@@ -385,8 +524,15 @@ export async function inspectXlsxInBrowser(file, { onProgress } = {}) {
  * Converts an eligible XLSX File locally. Resolves with the same Normal Data
  * JSON shape produced by the backend converter.
  */
-export async function convertXlsxInBrowser(file, { selectedSheets = null, overrides = [], onProgress } = {}) {
-  const eligibility = getBrowserFallbackEligibility(file, { direction: 'excel-json', mode: 'normal' });
+export async function convertXlsxInBrowser(
+  file,
+  { selectedSheets = null, overrides = [], onProgress, maxFileBytes } = {},
+) {
+  const eligibility = getBrowserFallbackEligibility(file, {
+    direction: 'excel-json',
+    mode: 'normal',
+    maxFileBytes,
+  });
   if (!eligibility.eligible) throw new Error(eligibility.reason);
 
   const startedAt = Date.now();
@@ -398,12 +544,16 @@ export async function convertXlsxInBrowser(file, { selectedSheets = null, overri
   const workbookXml = await readEntry(zip, 'xl/workbook.xml');
   const relsXml = await readEntry(zip, 'xl/_rels/workbook.xml.rels');
   const sharedXml = await readEntry(zip, 'xl/sharedStrings.xml');
+  const stylesXml = await readEntry(zip, 'xl/styles.xml');
 
   if (!workbookXml || !relsXml) throw new Error('The workbook metadata is missing from the XLSX file.');
 
   const workbookDoc = parseXml(workbookXml, 'workbook');
   const relsDoc = parseXml(relsXml, 'workbook relationships');
   const sharedStrings = sharedXml ? buildSharedStrings(parseXml(sharedXml, 'shared strings')) : [];
+  const styleDescriptors = buildStyleDescriptors(stylesXml ? parseXml(stylesXml, 'styles') : null);
+  const styleFormats = styleDescriptors.map((descriptor) => descriptor.numberFormat);
+  const date1904 = readDate1904(workbookDoc);
 
   const relTargets = new Map();
   for (const relationship of relsDoc.getElementsByTagName('Relationship')) {
@@ -436,6 +586,8 @@ export async function convertXlsxInBrowser(file, { selectedSheets = null, overri
   }
 
   const data = {};
+  const formulas = {};
+  const styles = {};
   const sheetNames = [];
   const sheetSummaries = [];
   let totalRows = 0;
@@ -463,14 +615,19 @@ export async function convertXlsxInBrowser(file, { selectedSheets = null, overri
         const address = cellNode.getAttribute('r');
         if (!address) continue;
         const column = columnIndexFromAddress(address);
-        cells.set(column, readCellValue(cellNode, sharedStrings));
+        const styleIndex = Number(cellNode.getAttribute('s') || 0);
+        cells.set(column, {
+          value: readCellValue(cellNode, sharedStrings, styleFormats, date1904),
+          formula: readCellFormula(cellNode),
+          style: normalizeCellStyle(styleDescriptors[styleIndex] || {}),
+        });
         maxColumns = Math.max(maxColumns, column + 1);
       }
       const rowIndex = Number(rowNode.getAttribute('r')) || rowNumberFromAddress(cells.keys().next().value || 'A1');
       rows.push({ index: rowIndex, cells });
     }
 
-    const normal = rowsToNormalData(sheet.name, rows, Math.max(maxColumns, 1), overrideMap);
+    const normal = rowsToNormalData(sheet.name, rows, Math.max(maxColumns, 1), overrideMap, formulas, styles);
     data[sheet.name] = normal.rows;
     sheetNames.push(sheet.name);
     totalRows += normal.rows.length;
@@ -490,6 +647,8 @@ export async function convertXlsxInBrowser(file, { selectedSheets = null, overri
   const payload = {
     mode: 'normal',
     data,
+    formulas,
+    styles,
     sheetCount: sheetNames.length,
     sheets: sheetNames,
   };

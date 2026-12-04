@@ -1,4 +1,4 @@
-import { get, post, put, del, getFile } from '@/services/api.client.js';
+import { get, post, put, patch, del, getFile } from '@/services/api.client.js';
 
 function queryString(params = {}) {
   const search = new URLSearchParams();
@@ -68,10 +68,22 @@ export const adminApi = {
 
   getFailures: async (filters = {}) => await get(`/admin/failures${queryString(filters)}`),
 
+  getReports: async (filters = {}) => await get(`/admin/reports${queryString(filters)}`),
+
+  getReport: async (reportId) => {
+    const res = await get(`/admin/reports/${encodeURIComponent(reportId)}`);
+    return res.data;
+  },
+
+  updateReport: async (reportId, payload) =>
+    await patch(`/admin/reports/${encodeURIComponent(reportId)}`, payload),
+
   exportConversions: (filters = {}) =>
     download(`/admin/conversions/export${queryString(filters)}`, 'fazal-conversions.csv'),
 
   getSecurityLogs: async (filters = {}) => await get(`/admin/logs/security${queryString(filters)}`),
+
+  getAuditLogs: async (filters = {}) => await get(`/admin/logs/admin${queryString(filters)}`),
 
   exportSecurityLogs: (filters = {}) =>
     download(`/admin/logs/security/export${queryString(filters)}`, 'fazal-security-logs.csv'),

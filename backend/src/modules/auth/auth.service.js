@@ -22,6 +22,34 @@ export function establishUserSession(req, user) {
   req.session.lastSeenAt = now;
 }
 
+// Guest uploads survive login so a file chosen before signing in can still be
+// converted. The pre-login CSRF token and any other session state are dropped.
+const CARRIED_SESSION_FIELDS = ['uploads'];
+
+/**
+ * Rotates the session id before attaching an identity (session fixation
+ * defense, TRD §12.8). The old session record is destroyed by express-session.
+ */
+export function regenerateUserSession(req, user) {
+  const carried = {};
+  for (const field of CARRIED_SESSION_FIELDS) {
+    const value = req.session?.[field];
+    if (value !== undefined) carried[field] = value;
+  }
+
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      Object.assign(req.session, carried);
+      establishUserSession(req, user);
+      resolve(req.session);
+    });
+  });
+}
+
 function normalizeStoreSessions(result) {
   if (!result) return [];
   if (Array.isArray(result)) {
@@ -118,4 +146,25 @@ export async function revokeOtherSessions(req) {
 
   await Promise.all(others.map((session) => destroySession(req.sessionStore, session.id)));
   return { revoked: others.length };
+}
+
+/**
+ * Destroys every stored session belonging to an account (PRD §3.3/§7.2,
+ * TRD §11.4). Used by admin suspension so a blocked user is signed out on
+ * every device immediately, not only on their next protected request.
+ */
+export async function revokeUserSessions(store, { userId = null, email = null } = {}) {
+  if (!store) return { revoked: 0 };
+
+  const normalizedEmail = email ? String(email).toLowerCase() : null;
+  const entries = await readStoreSessions(store);
+  const targets = entries.filter(([, session]) => {
+    if (!session?.user) return false;
+    if (userId && String(session.user.id) === String(userId)) return true;
+    if (normalizedEmail && String(session.user.email || '').toLowerCase() === normalizedEmail) return true;
+    return false;
+  });
+
+  await Promise.all(targets.map(([sid]) => destroySession(store, sid)));
+  return { revoked: targets.length };
 }

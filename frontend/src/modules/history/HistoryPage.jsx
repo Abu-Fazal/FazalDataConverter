@@ -60,6 +60,7 @@ const FORMAT_OPTIONS = [
   { value: 'excel-json', label: 'Excel → JSON' },
   { value: 'json-excel', label: 'JSON → Excel' },
   { value: 'excel-bson', label: 'Excel → BSON' },
+  { value: 'bson-excel', label: 'BSON → Excel' },
   { value: 'js-extract', label: 'Static JS Extraction' },
 ];
 
@@ -207,6 +208,8 @@ export function UserHistory() {
 
   const hasFilters = Boolean(query.trim()) || formatFilter !== 'all' || statusFilter !== 'all';
   const selectedEntry = entries.find((entry) => entry.id === selectedId) || null;
+  const historyLimit = stats?.historyLimit ?? 10;
+  const savedCount = stats?.total ?? entries.length;
   const storage = stats?.storage || {
     objectCount: 0,
     originalCount: 0,
@@ -255,19 +258,31 @@ export function UserHistory() {
           description: 'Stored files remain safely preserved in your vault.',
         });
       } else if (type === 'original') {
-        await historyApi.deleteOriginal(entry.id);
-        setEntries((previous) =>
-          previous.map((item) => (item.id === entry.id ? { ...item, originalAvailable: false } : item)),
-        );
-        toast.success('Original file deleted from storage', { description: entry.originalFileName });
+        const result = await historyApi.deleteOriginal(entry.id);
+        if (result?.deletionStatus === 'pending') {
+          toast.info('Original file deletion is pending', {
+            description: 'Storage is busy right now. We will retry automatically and only then mark it deleted.',
+          });
+        } else {
+          setEntries((previous) =>
+            previous.map((item) => (item.id === entry.id ? { ...item, originalAvailable: false } : item)),
+          );
+          toast.success('Original file deleted from storage', { description: entry.originalFileName });
+        }
       } else if (type === 'output') {
-        await historyApi.deleteOutput(entry.id);
-        setEntries((previous) =>
-          previous.map((item) => (item.id === entry.id ? { ...item, outputAvailable: false } : item)),
-        );
-        toast.success('Converted output deleted from storage', {
-          description: entry.outputFileName || entry.originalFileName,
-        });
+        const result = await historyApi.deleteOutput(entry.id);
+        if (result?.deletionStatus === 'pending') {
+          toast.info('Converted output deletion is pending', {
+            description: 'Storage is busy right now. We will retry automatically and only then mark it deleted.',
+          });
+        } else {
+          setEntries((previous) =>
+            previous.map((item) => (item.id === entry.id ? { ...item, outputAvailable: false } : item)),
+          );
+          toast.success('Converted output deleted from storage', {
+            description: entry.outputFileName || entry.originalFileName,
+          });
+        }
       } else if (type === 'cancel') {
         await historyApi.cancel(entry.id);
         toast.info('Conversion cancelled', { description: entry.originalFileName });
@@ -415,8 +430,8 @@ export function UserHistory() {
           icon={History}
           tone="bg-brand-primary-soft text-brand-primary"
           accent="bg-gradient-brand"
-          value={(stats?.total ?? entries.length).toLocaleString('en-US')}
-          hint="Records"
+          value={savedCount.toLocaleString('en-US')}
+          hint={`${historyLimit}-record save limit`}
         />
         <StatCard
           label="R2 Vault Objects"
@@ -444,6 +459,23 @@ export function UserHistory() {
           progress={stats?.verificationRate ?? 0}
         />
       </m.div>
+
+      {savedCount >= historyLimit && (
+        <m.div
+          variants={pageItem}
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-warning-border bg-warning-bg p-4 text-warning-text"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="text-label-lg font-semibold">Saved history limit reached</p>
+            <p className="mt-0.5 text-body-sm">
+              You are using {savedCount} of {historyLimit} saved records. New conversions still run, but they
+              will not be saved until you delete an older history record. Files are never removed automatically.
+            </p>
+          </div>
+        </m.div>
+      )}
 
       <m.div
         variants={pageItem}

@@ -122,12 +122,12 @@ describe('requireOwnership', () => {
 });
 
 describe('requireJobOwnership', () => {
-  it('returns 404 when job does not exist', () => {
+  it('returns 404 when neither a live nor a recorded job exists', async () => {
     const req = mockReq({ id: 'user_a', role: 'registered' }, { jobId: 'missing' });
     const res = mockRes();
     const next = vi.fn();
 
-    requireJobOwnership(req, res, next);
+    await requireJobOwnership(req, res, next);
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(next).not.toHaveBeenCalled();
@@ -181,9 +181,14 @@ describe('requireJobOwnership', () => {
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  it('allows a guest session to access a guest-owned job', () => {
-    jobManager.createJob('job_guest', { userId: null, originalFileName: 'sheet.xlsx' });
+  it('allows the creating guest session to access its guest-owned job', () => {
+    jobManager.createJob('job_guest', {
+      userId: null,
+      sessionId: 'guest_session_1',
+      originalFileName: 'sheet.xlsx',
+    });
     const req = mockReq(null, { jobId: 'job_guest' });
+    req.sessionID = 'guest_session_1';
     const res = mockRes();
     const next = vi.fn();
 
@@ -191,6 +196,36 @@ describe('requireJobOwnership', () => {
 
     expect(next).toHaveBeenCalled();
     expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('blocks a different guest session from accessing a guest-owned job', () => {
+    jobManager.createJob('job_guest', {
+      userId: null,
+      sessionId: 'guest_session_1',
+      originalFileName: 'sheet.xlsx',
+    });
+    const req = mockReq(null, { jobId: 'job_guest' });
+    req.sessionID = 'guest_session_2';
+    const res = mockRes();
+    const next = vi.fn();
+
+    requireJobOwnership(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('blocks guest access when the job has no session binding', () => {
+    jobManager.createJob('job_guest_legacy', { userId: null, originalFileName: 'sheet.xlsx' });
+    const req = mockReq(null, { jobId: 'job_guest_legacy' });
+    req.sessionID = 'guest_session_1';
+    const res = mockRes();
+    const next = vi.fn();
+
+    requireJobOwnership(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('blocks an authenticated user from accessing a guest-owned job', () => {
