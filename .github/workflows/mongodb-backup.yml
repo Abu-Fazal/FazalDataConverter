@@ -1,0 +1,140 @@
+name: MongoDB backup
+
+# PD-02: nightly encrypted mongodump -> Cloudflare R2, 30-day retention.
+# RPO 24h / RTO 4h. Restore procedure lives in docs/runbooks/backup-restore.md.
+# Scheduled workflows only run from the default branch after this file is merged.
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      retention_days:
+        description: Delete encrypted backups older than this many days
+        required: false
+        default: '30'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mongodb-backup
+  cancel-in-progress: false
+
+env:
+  R2_ENDPOINT: https://${{ secrets.R2_BACKUP_ACCOUNT_ID }}.r2.cloudflarestorage.com
+  BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+
+jobs:
+  backup:
+    name: Dump, encrypt, upload, prune
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check required secrets
+        env:
+          MONGODB_URI_BACKUP: ${{ secrets.MONGODB_URI_BACKUP }}
+          R2_BACKUP_ACCOUNT_ID: ${{ secrets.R2_BACKUP_ACCOUNT_ID }}
+          R2_BACKUP_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+          R2_BACKUP_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          R2_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          missing=0
+          for name in MONGODB_URI_BACKUP R2_BACKUP_ACCOUNT_ID R2_BACKUP_BUCKET \
+            R2_BACKUP_ACCESS_KEY_ID R2_BACKUP_SECRET_ACCESS_KEY BACKUP_ENCRYPTION_PASSPHRASE; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing repository secret: $name (see docs/runbooks/backup-restore.md)"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Dump MongoDB (gzip archive)
+        env:
+          MONGO_URI: ${{ secrets.MONGODB_URI_BACKUP }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/backup"
+          docker run --rm -e MONGO_URI -v "$RUNNER_TEMP/backup:/backup" mongo:8.0 \
+            mongodump --uri="$MONGO_URI" --archive=/backup/database.dump.gz --gzip
+          gzip -t "$RUNNER_TEMP/backup/database.dump.gz"
+
+      - name: Encrypt archive (AES-256)
+        env:
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          pass_file="$RUNNER_TEMP/gpg-passphrase"
+          archive="$RUNNER_TEMP/backup/database.dump.gz"
+          encrypted="$archive.gpg"
+          umask 077
+          printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" > "$pass_file"
+          gpg --batch --yes --symmetric --cipher-algo AES256 \
+            --passphrase-file "$pass_file" --output "$encrypted" "$archive"
+          gpg --batch --yes --decrypt --passphrase-file "$pass_file" "$encrypted" | gzip -t
+          rm -f "$pass_file" "$archive"
+
+      - name: Upload to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          set -euo pipefail
+          encrypted="$RUNNER_TEMP/backup/database.dump.gz.gpg"
+          object="mongodb/fazaldataconverter-$(date -u +%Y-%m-%dT%H-%M-%SZ).dump.gz.gpg"
+          echo "BACKUP_OBJECT=$object" >> "$GITHUB_ENV"
+          aws s3 cp "$encrypted" "s3://$BACKUP_BUCKET/$object" \
+            --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          remote_size=$(aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$object" \
+            --endpoint-url "$R2_ENDPOINT" --query ContentLength --output text)
+          local_size=$(stat -c%s "$encrypted")
+          if [ "$remote_size" != "$local_size" ]; then
+            echo "::error::Uploaded object size ($remote_size) does not match local size ($local_size)"
+            exit 1
+          fi
+          {
+            echo "### MongoDB backup uploaded"
+            echo ""
+            echo "- Object: \`$object\`"
+            echo "- Size: $local_size bytes"
+            echo "- Encrypted: AES-256 (GPG symmetric)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prune backups older than retention window
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          BACKUP_RETENTION_DAYS: ${{ github.event.inputs.retention_days || secrets.BACKUP_RETENTION_DAYS || '30' }}
+        run: |
+          set -euo pipefail
+          days="$BACKUP_RETENTION_DAYS"
+          case "$days" in
+            ''|*[!0-9]*) echo "::error::BACKUP_RETENTION_DAYS must be a positive integer"; exit 1 ;;
+          esac
+          if [ "$days" -lt 1 ]; then
+            echo "::error::BACKUP_RETENTION_DAYS must be at least 1"
+            exit 1
+          fi
+          cutoff=$(date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ)
+          removed=0
+          while IFS= read -r key; do
+            if [ -z "$key" ] || [ "$key" = "None" ]; then
+              continue
+            fi
+            aws s3api delete-object --bucket "$BACKUP_BUCKET" --key "$key" \
+              --endpoint-url "$R2_ENDPOINT" > /dev/null
+            echo "Pruned backup object: $key"
+            removed=$((removed + 1))
+          done < <(aws s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix mongodb/ \
+            --endpoint-url "$R2_ENDPOINT" \
+            --query "Contents[?LastModified<='$cutoff'].Key" --output text | tr '\t' '\n')
+          echo "Retention window: $days days (cutoff $cutoff); pruned $removed object(s)."
+          echo "Pruned $removed backup object(s) older than $days days." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up runner temp
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/gpg-passphrase"
