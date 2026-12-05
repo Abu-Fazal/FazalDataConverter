@@ -15,6 +15,10 @@ describe('GET /api/health', () => {
     expect(response.body).toMatchObject({
       status: 'ok',
       service: 'FazalDataConverter Backend API',
+      checks: {
+        database: { status: 'not_configured' },
+        storage: { status: 'not_configured' },
+      },
       limits: { maxFileSize: '50 MB', dataOnlyMode: true },
     });
     expect(typeof response.body.uptime).toBe('number');

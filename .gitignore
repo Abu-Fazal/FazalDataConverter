@@ -39,6 +39,7 @@ coverage/
 playwright-report/
 test-results/
 tests/.tmp-storage/
+tests/.tmp-mongo/
 
 # Agent verification scratch
 .tmp-cdp/

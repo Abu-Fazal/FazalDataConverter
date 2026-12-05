@@ -81,7 +81,7 @@ describe('audit gate wiring', () => {
   it('CI runs the audit gate and the documented baseline exists', () => {
     const workflow = readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
     expect(workflow).toContain('node scripts/testing/audit-gate.js');
-    expect(workflow).toContain('npm test');
+    expect(workflow).toContain('npm run test:coverage');
     expect(workflow).toContain('npm run build');
 
     const baseline = JSON.parse(

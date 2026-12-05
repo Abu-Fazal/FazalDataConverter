@@ -83,7 +83,7 @@ export async function sendEmail({ to, subject, text, html = null }) {
   }
 
   logger.info('Email recorded with log provider', {
-    to,
+    recipientEmail: to,
     subject,
     preview: text.slice(0, 120),
   });

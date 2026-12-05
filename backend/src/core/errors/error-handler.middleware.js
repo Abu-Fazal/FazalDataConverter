@@ -1,5 +1,6 @@
 import { config } from '../config/backend.config.js';
 import { logger } from '../logger/logger.service.js';
+import { captureException } from '../observability/sentry.js';
 import { sendError } from '../utils/response.utils.js';
 
 function normalizeError(err) {
@@ -43,6 +44,14 @@ export function handleError(err, req, res, next) {
     path: req.originalUrl,
     error: err?.message,
   });
+
+  if (status >= 500) {
+    captureException(err, {
+      requestId,
+      method: req.method,
+      path: req.originalUrl,
+    });
+  }
 
   const safeMessage =
     config.isProduction && status >= 500 ? 'An unexpected error occurred' : message;
