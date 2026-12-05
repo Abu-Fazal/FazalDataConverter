@@ -227,6 +227,24 @@ class R2StorageService {
     return { success: true, key: objectKey };
   }
 
+  /**
+   * Liveness probe for the configured bucket (health checks, P9.1).
+   * Resolves when R2 answers; throws when unreachable or unconfigured.
+   */
+  async checkConnection(timeoutMs = 3000) {
+    if (!this.isConfigured) {
+      throw new Error('Cloudflare R2 is not configured');
+    }
+
+    const { s3 } = await this._loadSdk();
+    const client = await this._getClient();
+    await client.send(
+      new s3.HeadBucketCommand({ Bucket: this.bucketName }),
+      { abortSignal: AbortSignal.timeout(timeoutMs) },
+    );
+    return { status: 'up' };
+  }
+
   /** Presigned GET URL (TRD §9.8). */
   async getPresignedDownloadUrl(objectKey, expiresInSeconds = 3600) {
     if (!this.isConfigured) {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
+import { ROOT } from '../../helpers/paths.js';
 import { jobManager } from '../../../backend/src/core/queue/queue.manager.js';
 import {
   runConversionJob,
@@ -46,7 +47,7 @@ describe('execution timeout', () => {
 
   it('keeps vercel.json maxDuration at or above the job timeout', () => {
     const vercel = JSON.parse(
-      fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf-8'),
+      fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf-8'),
     );
     expect(vercel.functions['api/*.js'].maxDuration).toBeGreaterThanOrEqual(config.jobTimeoutSeconds);
   });

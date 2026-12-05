@@ -38,6 +38,7 @@ export default {
       'express-session': resolveWorkspaceDependency('express-session'),
       bcrypt: resolveWorkspaceDependency('bcrypt'),
       bson: resolveWorkspaceDependency('bson'),
+      mongoose: resolveWorkspaceDependency('mongoose'),
     },
   },
   test: {
@@ -50,6 +51,24 @@ export default {
     fileParallelism: false,
     testTimeout: 45000,
     hookTimeout: 45000,
+    // P8.5 coverage gate: the production API + shared conversion core only.
+    // Entry bootstrap (server.js) is exercised through the running service, not
+    // unit tests, so it is excluded. Lines/statements/functions must stay >=80%;
+    // branches are ratcheted at the measured baseline (70.2%) with headroom so a
+    // regression fails CI without being flaky across Node/V8 versions.
+    coverage: {
+      provider: 'v8',
+      include: ['backend/src/**/*.js', 'shared/**/*.js'],
+      exclude: ['backend/src/server.js'],
+      reporter: ['text-summary', 'text', 'json-summary'],
+      reportsDirectory: path.join(root, 'coverage'),
+      thresholds: {
+        lines: 80,
+        statements: 80,
+        functions: 80,
+        branches: 69,
+      },
+    },
     env: {
       NODE_ENV: 'test',
       MONGODB_URI: '',

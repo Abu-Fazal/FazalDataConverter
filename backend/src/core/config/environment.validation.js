@@ -38,6 +38,7 @@ export const environmentSchema = z.object({
       .regex(/^mongodb(\+srv)?:\/\//, 'must start with mongodb:// or mongodb+srv://')
   ),
   SESSION_SECRET: optionalString(z.string().min(32, 'must be at least 32 characters')),
+  SENTRY_DSN: optionalString(z.string().url()),
   GOOGLE_CLIENT_ID: optionalString(z.string().min(1)),
   GOOGLE_CLIENT_SECRET: optionalString(z.string().min(1)),
   GOOGLE_CALLBACK_URL: optionalString(z.string().url()),

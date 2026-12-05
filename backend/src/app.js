@@ -12,6 +12,8 @@ import { enforceMaintenance } from './modules/admin/admin.middleware.js';
 import { enforceAccountStatus } from './core/middleware/account-status.middleware.js';
 import { adminStore } from './modules/admin/adminStore.js';
 import { getSystemStatus } from './modules/admin/admin.service.js';
+import { initSentry } from './core/observability/sentry.js';
+import { runHealthChecks } from './core/observability/health-check.service.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import converterRoutes from './modules/converter/converter.routes.js';
 import filesRoutes from './modules/storage/storage.routes.js';
@@ -22,6 +24,10 @@ import consentRoutes from './modules/consents/consent.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
 
 const app = express();
+
+// Error reporting must be initialised before any request can fail. No DSN
+// (development, tests) keeps this a no-op.
+initSentry();
 
 // Vercel terminates TLS at its edge; trust the proxy so secure cookies and
 // client IPs are handled correctly in production.
@@ -85,23 +91,40 @@ app.use(
   })
 );
 
-// General API rate limit (TRD §10.11, §12.5). Mounted after identifyUser so the
-// limiter can key authenticated traffic per account instead of shared IPs.
-app.use('/api', rateLimiters.general);
+// Health Check API (TRD §3.1, §13.8). Verifies runtime dependencies so a load
+// balancer or post-deploy smoke test fails fast. Mounted before the rate
+// limiter so probes are never throttled.
+app.get('/api/health', async (req, res) => {
+  let health;
+  try {
+    health = await runHealthChecks();
+  } catch (error) {
+    health = {
+      status: 'unhealthy',
+      checks: {
+        database: { status: 'down', detail: error.message },
+        storage: { status: 'down', detail: error.message },
+      },
+    };
+  }
 
-// Health Check API (TRD §3.1 & Section 13)
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
+  const isHealthy = health.status === 'ok';
+  res.status(isHealthy ? 200 : 503).json({
+    status: health.status,
     service: 'FazalDataConverter Backend API',
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
+    checks: health.checks,
     limits: {
       maxFileSize: `${adminStore.getSettings().maxFileSizeMb} MB`,
       dataOnlyMode: true,
     },
   });
 });
+
+// General API rate limit (TRD §10.11, §12.5). Mounted after identifyUser so the
+// limiter can key authenticated traffic per account instead of shared IPs.
+app.use('/api', rateLimiters.general);
 
 // Public service status used by the maintenance banner (PRD §3.7).
 app.get('/api/system/status', async (req, res) => {

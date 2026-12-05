@@ -25,26 +25,36 @@ beforeAll(() => {
 });
 
 describe('build output budgets', () => {
-  it('keeps a single hashed JS and CSS bundle', () => {
+  it('keeps one entry JS bundle, one CSS bundle and at most one async error-reporting chunk', () => {
     const js = assets.filter((file) => file.endsWith('.js'));
     const css = assets.filter((file) => file.endsWith('.css'));
+    const entry = js.filter((file) => file.startsWith('index-'));
+    const asyncChunks = js.filter((file) => !file.startsWith('index-'));
 
-    expect(js).toHaveLength(1);
     expect(css).toHaveLength(1);
-    expect(js[0]).toMatch(/^index-[A-Za-z0-9_-]+\.js$/);
+    expect(entry).toHaveLength(1);
+    expect(entry[0]).toMatch(/^index-[A-Za-z0-9_-]+\.js$/);
     expect(css[0]).toMatch(/^index-[A-Za-z0-9_-]+\.css$/);
-    expect(html).toContain(`/assets/${js[0]}`);
+    expect(html).toContain(`/assets/${entry[0]}`);
     expect(html).toContain(`/assets/${css[0]}`);
+    // Sentry is lazy-loaded only when VITE_SENTRY_DSN is configured.
+    expect(asyncChunks.length).toBeLessThanOrEqual(1);
   });
 
   it('keeps JavaScript and CSS within gzip budgets', () => {
-    const jsFile = assets.find((file) => file.endsWith('.js'));
+    const entryFile = assets.find((file) => file.startsWith('index-') && file.endsWith('.js'));
+    const asyncFiles = assets.filter((file) => file.endsWith('.js') && !file.startsWith('index-'));
     const cssFile = assets.find((file) => file.endsWith('.css'));
-    const jsGzip = gzipSize(fs.readFileSync(path.join(DIST, 'assets', jsFile)));
+    const jsGzip = gzipSize(fs.readFileSync(path.join(DIST, 'assets', entryFile)));
     const cssGzip = gzipSize(fs.readFileSync(path.join(DIST, 'assets', cssFile)));
 
     expect(jsGzip).toBeLessThanOrEqual(320 * 1024);
     expect(cssGzip).toBeLessThanOrEqual(20 * 1024);
+
+    for (const file of asyncFiles) {
+      const gzip = gzipSize(fs.readFileSync(path.join(DIST, 'assets', file)));
+      expect(gzip, file).toBeLessThanOrEqual(60 * 1024);
+    }
   });
 
   it('keeps prerendered HTML light and social assets bounded', () => {
@@ -56,13 +66,21 @@ describe('build output budgets', () => {
     const og = fs.statSync(path.join(DIST, 'og-cover.png')).size;
     expect(og).toBeLessThanOrEqual(1.2 * 1024 * 1024);
 
-    const total = files.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+    // Async chunks (lazy Sentry) are excluded: they are not part of the
+    // first-load artifact set referenced by the prerendered HTML.
+    const lazyChunks = new Set(
+      assets.filter((file) => file.endsWith('.js') && !html.includes(`/assets/${file}`)),
+    );
+    const total = files
+      .filter((file) => !lazyChunks.has(path.basename(file)))
+      .reduce((sum, file) => sum + fs.statSync(file).size, 0);
     expect(total).toBeLessThanOrEqual(2.5 * 1024 * 1024);
   });
 
   it('ships no source maps or stale bundles', () => {
     expect(files.some((file) => file.endsWith('.map'))).toBe(false);
-    expect(assets.filter((file) => file.endsWith('.js'))).toHaveLength(1);
+    // One entry bundle plus the optional lazy Sentry chunk.
+    expect(assets.filter((file) => file.endsWith('.js')).length).toBeLessThanOrEqual(2);
   });
 });
 

@@ -20,6 +20,17 @@ jobs:
       fail-fast: false
       matrix:
         node: [20, 22]
+    services:
+      # Disposable MongoDB for the P8.1 real-database integration suite.
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -37,10 +48,30 @@ jobs:
       - name: Build frontend (client + prerender)
         run: npm run build --workspace=frontend
 
-      - name: Run all tests (backend API, server, frontend QA, deployment)
-        run: npm test
+      - name: Run all tests with coverage gate (backend API, server, frontend QA, deployment)
+        env:
+          MONGODB_URI_TEST: mongodb://127.0.0.1:27017/fazal_ci_integration
+        run: npm run test:coverage
 
       # Fails only on NEW high/critical advisories. Known ones are tracked with a
       # remediation plan in scripts/testing/audit-baseline.json.
       - name: Dependency audit (fail on new high/critical)
         run: node scripts/testing/audit-gate.js
+
+      # P8.4 browser journeys: one Node leg is enough; the E2E stack boots its
+      # own mock-auth API + Vite servers on isolated ports.
+      - name: Install Playwright Chromium
+        if: matrix.node == 22
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E journeys (guest, user, admin)
+        if: matrix.node == 22
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure() && matrix.node == 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

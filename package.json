@@ -17,6 +17,9 @@
     "dev:backend": "npm run dev --workspace=backend",
     "build": "npm run build --workspace=frontend",
     "test": "npm run test --workspace=frontend",
+    "test:coverage": "npm run test:coverage --workspace=frontend",
+    "test:e2e": "playwright test",
+    "smoke": "node scripts/smoke-test.mjs",
     "test:watch": "npm run test:watch --workspace=frontend"
   },
   "keywords": [
@@ -27,5 +30,8 @@
     "data-converter"
   ],
   "author": "Fazal",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
 }
