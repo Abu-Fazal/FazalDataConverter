@@ -13,26 +13,42 @@ export function coerceOverrideValue(raw) {
   return String(raw);
 }
 
+function decodeAddress(address) {
+  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(address);
+  let column = 0;
+  for (const character of match[1]) column = column * 26 + (character.charCodeAt(0) - 64);
+  return { r: Number(match[2]) - 1, c: column - 1 };
+}
+
+function isDenseWorksheet(worksheet) {
+  return worksheet['!data'] !== undefined || Array.isArray(worksheet[0]);
+}
+
+function buildOverrideCell(value, previousStyle) {
+  if (value === null) return { t: 'z', v: undefined, s: previousStyle };
+  if (typeof value === 'number') return { t: 'n', v: value, w: String(value), s: previousStyle };
+  if (typeof value === 'boolean') return { t: 'b', v: value, s: previousStyle };
+  return { t: 's', v: String(value), w: String(value), s: previousStyle };
+}
+
 export function applyCellOverrides(worksheet, overrides = [], sheetName) {
   if (!worksheet) return 0;
 
   let applied = 0;
+  const dense = isDenseWorksheet(worksheet);
   for (const override of overrides) {
     if (!override || override.sheet !== sheetName || typeof override.address !== 'string') continue;
     if (!/^[A-Z]{1,3}[1-9][0-9]{0,6}$/i.test(override.address)) continue;
 
     const address = override.address.toUpperCase();
-    const previousStyle = worksheet[address]?.s;
     const value = coerceOverrideValue(override.value);
 
-    if (value === null) {
-      worksheet[address] = { t: 'z', v: undefined, s: previousStyle };
-    } else if (typeof value === 'number') {
-      worksheet[address] = { t: 'n', v: value, w: String(value), s: previousStyle };
-    } else if (typeof value === 'boolean') {
-      worksheet[address] = { t: 'b', v: value, s: previousStyle };
+    if (dense) {
+      const { r, c } = decodeAddress(address);
+      const row = worksheet[r] || (worksheet[r] = []);
+      row[c] = buildOverrideCell(value, row[c]?.s);
     } else {
-      worksheet[address] = { t: 's', v: String(value), w: String(value), s: previousStyle };
+      worksheet[address] = buildOverrideCell(value, worksheet[address]?.s);
     }
 
     applied += 1;

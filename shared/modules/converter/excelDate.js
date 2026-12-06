@@ -12,14 +12,19 @@
 /**
  * SheetJS read options. Returned fresh because SheetJS mutates the options
  * object it receives (it injects `type`), which a shared frozen object breaks.
+ *
+ * `cellText: false` skips the formatted `.w` string for every cell (a large
+ * share of parse time on dense workbooks); dates are derived from the serial
+ * and number format, so `.w` is only a fallback for pre-parsed `t: 'd'` cells.
  */
-export function excelReadOptions() {
+export function excelReadOptions({ dense = false } = {}) {
   return {
     cellFormula: true,
     cellDates: false,
     cellNF: true,
     cellStyles: true,
-    dense: false,
+    cellText: false,
+    dense,
   };
 }
 

@@ -1,0 +1,88 @@
+{
+  "generatedAt": "2026-12-06T09:16:44.514Z",
+  "options": {
+    "profiles": [
+      "typical",
+      "stress"
+    ],
+    "sizes": [
+      50
+    ],
+    "runs": 1,
+    "warmup": 0,
+    "targetsMs": {
+      "10": 10000,
+      "50": 60000
+    }
+  },
+  "environment": {
+    "node": "v25.5.0",
+    "platform": "win32 10.0.26300 (x64)",
+    "cpu": "12th Gen Intel(R) Core(TM) i3-1215U",
+    "cpuCount": 8,
+    "totalMemoryMb": 7896,
+    "exceljs": "4.4.0"
+  },
+  "fixtures": [
+    {
+      "label": "50MB-typical",
+      "profile": "typical",
+      "judged": true,
+      "sizeMb": 50,
+      "bytes": 52953025,
+      "rows": 864830,
+      "generateMs": 38828
+    },
+    {
+      "label": "50MB-stress",
+      "profile": "stress",
+      "judged": false,
+      "sizeMb": 50,
+      "bytes": 53008665,
+      "rows": 585057,
+      "generateMs": 13421
+    }
+  ],
+  "measurements": [
+    {
+      "fixture": "50MB-typical",
+      "profile": "typical",
+      "operation": "excel→normal-json",
+      "runs": 1,
+      "samplesMs": [
+        42502
+      ],
+      "minMs": 42502,
+      "maxMs": 42502,
+      "medianMs": 42502,
+      "rssDeltaMb": 174
+    },
+    {
+      "fixture": "50MB-typical",
+      "profile": "typical",
+      "operation": "excel→workbook-json",
+      "runs": 1,
+      "samplesMs": [
+        81383
+      ],
+      "minMs": 81383,
+      "maxMs": 81383,
+      "medianMs": 81383,
+      "rssDeltaMb": 124
+    },
+    {
+      "fixture": "50MB-stress",
+      "profile": "stress",
+      "operation": "excel→normal-json",
+      "runs": 1,
+      "samplesMs": [
+        40271
+      ],
+      "minMs": 40271,
+      "maxMs": 40271,
+      "medianMs": 40271,
+      "rssDeltaMb": -913
+    }
+  ],
+  "overallPass": true
+}

@@ -1,0 +1,78 @@
+{
+  "generatedAt": "2026-12-06T08:30:25.578Z",
+  "spec": "TRD §7.20 / §13.9 — 10 MB ≤ 10 s, 50 MB ≤ 60 s (upload/download excluded)",
+  "environment": {
+    "node": "v25.5.0",
+    "platform": "win32 10.0.26300 (x64)",
+    "cpu": "12th Gen Intel(R) Core(TM) i3-1215U",
+    "cpuCount": 8,
+    "totalMemoryMb": 7896,
+    "exceljs": "4.4.0",
+    "notes": "Low-end laptop; repository lives in a OneDrive-synced folder, so fixture writes can briefly compete with cloud sync for CPU/disk."
+  },
+  "invocations": [
+    {
+      "id": "10mb-contended",
+      "command": "node --expose-gc scripts/testing/benchmark-conversions.mjs --profile=both --sizes=10 --runs=3 --warmup=1",
+      "note": "Fixtures generated immediately before measuring, so cloud-sync/IO competed with the timing window."
+    },
+    {
+      "id": "10mb-settled",
+      "command": "node --expose-gc scripts/testing/benchmark-conversions.mjs --profile=typical --sizes=10 --reuse --keep --runs=3 --warmup=1",
+      "note": "Measured against a pre-generated, already-synced fixture (--reuse) so only conversion CPU time is in the timing window. This is the authoritative 10 MB developer-machine figure."
+    },
+    {
+      "id": "50mb",
+      "command": "node --expose-gc --max-old-space-size=6144 scripts/testing/benchmark-conversions.mjs --profile=both --sizes=50 --runs=1 --warmup=0",
+      "note": "Single run; raised heap for the ~865k-row fixture."
+    }
+  ],
+  "options": {
+    "profiles": ["typical", "stress"],
+    "sizes": [10, 50],
+    "targetsMs": { "10": 10000, "50": 60000 }
+  },
+  "fixtures": [
+    { "label": "10MB-typical", "profile": "typical", "judged": true, "sizeMb": 10, "bytes": 10590715, "rows": 173046, "columns": 7, "cells": 1211322 },
+    { "label": "10MB-stress", "profile": "stress", "judged": false, "sizeMb": 10, "bytes": 10620823, "rows": 117012, "columns": 11, "cells": 1287132 },
+    { "label": "50MB-typical", "profile": "typical", "judged": true, "sizeMb": 50, "bytes": 52953085, "rows": 864831, "columns": 7, "cells": 6053817 },
+    { "label": "50MB-stress", "profile": "stress", "judged": false, "sizeMb": 50, "bytes": 53008665, "rows": 585057, "columns": 11, "cells": 6435627 }
+  ],
+  "measurements": [
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "excel→normal-json", "runs": 3, "samplesMs": [16237, 14393, 12548], "minMs": 12548, "maxMs": 16237, "medianMs": 14393, "rssDeltaMb": 67, "invocation": "10mb-contended" },
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "excel→workbook-json", "runs": 3, "samplesMs": [13053, 12642, 12700], "minMs": 12642, "maxMs": 13053, "medianMs": 12700, "rssDeltaMb": 112, "invocation": "10mb-contended" },
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "normal-json→excel", "runs": 3, "samplesMs": [24086, 24947, 23682], "minMs": 23682, "maxMs": 24947, "medianMs": 24086, "rssDeltaMb": 93, "invocation": "10mb-contended" },
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "excel→bson", "error": "ERR_BSON_SIZE_LIMIT: The BSON output exceeds the 17 MB serialization limit (173046 row(s) across 1 sheet(s))." },
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "bson→excel", "error": "ENOENT: no source BSON produced by the failed excel→bson step." },
+    { "fixture": "10MB-typical", "profile": "typical", "operation": "excel→normal-json+verify", "runs": 3, "samplesMs": [29296, 30193, 33586], "minMs": 29296, "maxMs": 33586, "medianMs": 30193, "rssDeltaMb": -117, "invocation": "10mb-contended" },
+    { "fixture": "10MB-stress", "profile": "stress", "operation": "excel→normal-json", "runs": 3, "samplesMs": [11421, 11413, 11830], "minMs": 11413, "maxMs": 11830, "medianMs": 11421, "rssDeltaMb": 13, "invocation": "10mb-contended" },
+    { "fixture": "50MB-typical", "profile": "typical", "operation": "excel→normal-json", "runs": 1, "samplesMs": [59000], "minMs": 59000, "maxMs": 59000, "medianMs": 59000, "rssDeltaMb": 563, "invocation": "50mb" },
+    { "fixture": "50MB-typical", "profile": "typical", "operation": "excel→workbook-json", "error": "RangeError: Invalid string length — the Workbook JSON string exceeds V8's ~512 MB string cap (~6.0 M cell objects).", "invocation": "50mb" },
+    { "fixture": "50MB-stress", "profile": "stress", "operation": "excel→normal-json", "runs": 1, "samplesMs": [54950], "minMs": 54950, "maxMs": 54950, "medianMs": 54950, "rssDeltaMb": 635, "invocation": "50mb" }
+  ],
+  "settledMeasurements": {
+    "note": "10 MB typical measured with --reuse on a pre-generated, already-synced fixture: only conversion CPU time is in the window. Authoritative developer-machine figure.",
+    "measurements": [
+      { "fixture": "10MB-typical", "operation": "excel→normal-json", "runs": 3, "minMs": 12337, "maxMs": 12567, "medianMs": 12350 },
+      { "fixture": "10MB-typical", "operation": "excel→workbook-json", "runs": 3, "minMs": 12003, "maxMs": 12699, "medianMs": 12094 },
+      { "fixture": "10MB-typical", "operation": "normal-json→excel", "runs": 3, "minMs": 17602, "maxMs": 19397, "medianMs": 17776 }
+    ]
+  },
+  "judgedResults": [
+    { "fixture": "10MB-typical", "targetMs": 10000, "medianMs": 12350, "bestMs": 12337, "perRowUs": 71.4, "perCellUs": 10.2, "result": "FAIL", "source": "10mb-settled (clean)" },
+    { "fixture": "50MB-typical", "targetMs": 60000, "medianMs": 59000, "bestMs": 59000, "perRowUs": 68.2, "perCellUs": 9.7, "result": "PASS", "source": "50mb (single run)" }
+  ],
+  "knownLimitations": [
+    "Excel→BSON: bson@6 serializes into a fixed 17 MB internal buffer, so a 10 MB workbook (~173k rows) already exceeds it. The converter now raises a typed ERR_BSON_SIZE_LIMIT instead of an opaque crash. Whether to raise the buffer, split into a multi-document container, or reject large BSON is an owner decision.",
+    "Excel→Workbook JSON (RESOLVED 2026-12-06 via streaming): the per-cell schema produces a single JSON document; at 50 MB (~6.0 M cell objects) JSON.stringify exceeded V8's ~512 MB string cap. Output is now streamed to a temp file with writeJsonToFile (byte-identical pretty JSON, 1 MB chunks, backpressure) and served as a file; this measurement predates that change. Output is ~39x the input, so a 50 MB workbook yields a ~2 GB JSON and should be timed on production hardware.",
+    "Write/BSON/verify directions were measured only at 10 MB; convertJsonToExcel builds the whole workbook in memory, which would exceed a low-end machine's heap at the ~865k-row 50 MB fixture."
+  ],
+  "ownerDecision": {
+    "decision": "1",
+    "chosen": "A — validate on production-class hardware",
+    "approvedAt": "2026-12-06",
+    "status": "APPROVED — production-class run pending (requires hardware outside this developer laptop)"
+  },
+  "overallPass": false,
+  "overallPassNote": "50 MB meets the target; 10 MB does not on this reference machine (12.35 s clean vs 10 s target, ~23% over). TRD §7.20 states thresholds depend on processing resources and are validated through performance testing. Owner approved option A: re-validate on production-class hardware."
+}

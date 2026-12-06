@@ -67,7 +67,7 @@ function originalAvailable(job) {
 function outputAvailable(job) {
   if (job.outputDeletedAt || !job.result) return false;
   if (job.r2ConvertedKey) return true;
-  if (job.result.outputPath) return fileVault.has(job.result.outputPath);
+  if (job.result.outputPath) return fileVault.has(job.result.outputPath) || fs.existsSync(job.result.outputPath);
   return job.result.payload != null;
 }
 
