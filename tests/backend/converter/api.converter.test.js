@@ -82,6 +82,15 @@ describe('Excel to JSON (asynchronous job pipeline)', () => {
     expect(completed.result.diagnosticsCount ?? completed.result.diagnostics?.length ?? 0).toBeGreaterThanOrEqual(0);
     expect(completed.result.verification.verified).toBe(true);
     expect(completed.result.sheets || completed.result.preview).toBeTruthy();
+
+    // Workbook JSON is streamed to a temp file (not held as an in-memory string)
+    // and served via the same file-download path as BSON/xlsx outputs.
+    const file = await download(agent, `/api/jobs/download/${job.body.jobId}`);
+    expect(file.status).toBe(200);
+    const json = JSON.parse(file.body.toString('utf8'));
+    expect(json.schemaVersion).toBe('1.0.0');
+    expect(Array.isArray(json.sheets)).toBe(true);
+    expect(json.sheets[0].rows.length).toBeGreaterThanOrEqual(2);
   });
 
   it('applies inline cell corrections when retrying a completed job', async () => {

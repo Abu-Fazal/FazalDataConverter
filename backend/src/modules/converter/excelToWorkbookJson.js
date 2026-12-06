@@ -1,6 +1,7 @@
 import xlsx from 'xlsx';
 import path from 'path';
 import { applyCellOverrides } from './cellOverrides.js';
+import { denseRowAccessor, hasExportableStyle } from './denseWorksheet.js';
 import { excelReadOptions, readExcelCell } from '../../../../shared/modules/converter/excelDate.js';
 import { extractSheetJsStyle } from '../../../../shared/modules/converter/excelStyle.js';
 
@@ -52,9 +53,9 @@ function sheetRowMetadata(worksheet) {
   return rowMetadata;
 }
 
-function isRenderableCell(cell, style) {
+function isRenderableCell(cell) {
   if (!cell) return false;
-  return cell.v !== undefined || Boolean(cell.f) || Boolean(style);
+  return cell.v !== undefined || Boolean(cell.f) || hasExportableStyle(cell);
 }
 
 /**
@@ -68,7 +69,7 @@ export function convertExcelToWorkbookJson(
   selectedSheets = null,
   overrides = [],
 ) {
-  const workbook = xlsx.readFile(filePath, excelReadOptions());
+  const workbook = xlsx.readFile(filePath, excelReadOptions({ dense: true }));
   const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904);
 
   const targetSheetNames = selectedSheets && selectedSheets.length > 0
@@ -101,22 +102,24 @@ export function convertExcelToWorkbookJson(
     applyCellOverrides(worksheet, overrides, sheetName);
 
     const range = xlsx.utils.decode_range(worksheet['!ref']);
+    const rowAt = denseRowAccessor(worksheet);
     const rows = [];
 
     const mergedRanges = (worksheet['!merges'] || []).map((m) => xlsx.utils.encode_range(m));
 
     for (let R = range.s.r; R <= range.e.r; ++R) {
       const cells = [];
+      const rowCells = rowAt(R);
 
       for (let C = range.s.c; C <= range.e.c; ++C) {
-        const address = xlsx.utils.encode_cell({ r: R, c: C });
-        const cell = worksheet[address];
-        const style = extractSheetJsStyle(cell);
+        const cell = rowCells?.[C];
 
         // TRD §8.7: keep populated, formula and formatted blank cells so the
         // workbook structure and styling survive; drop truly empty cells.
-        if (!isRenderableCell(cell, style)) continue;
+        if (!isRenderableCell(cell)) continue;
 
+        const address = xlsx.utils.encode_cell({ r: R, c: C });
+        const style = hasExportableStyle(cell) ? extractSheetJsStyle(cell) : null;
         const { value, type } = readExcelCell(cell, { date1904 });
 
         if (cell.f && (cell.t === 'z' || cell.v === undefined)) {

@@ -20,6 +20,7 @@ import { isDbReady } from '../history/conversion.repository.js';
 import { remoteStorageEnabled, persistOutputObject } from '../storage/output-storage.service.js';
 import { convertExcelToNormalJson } from './excelToNormalJson.js';
 import { convertExcelToWorkbookJson } from './excelToWorkbookJson.js';
+import { writeJsonToFile } from './streamingJson.js';
 import { convertJsonToExcel } from './jsonToExcel.js';
 import { convertExcelToBson } from './excelToBson.js';
 import { convertBsonToExcel } from './bsonToExcel.js';
@@ -434,7 +435,29 @@ async function executeConversionJob(jobId) {
         );
       }
 
-      const payload = JSON.stringify(converted, null, 2);
+      // Workbook JSON can exceed V8's ~512 MB string cap at large inputs, so it
+      // is streamed to a temp file (byte-identical pretty JSON) and delivered as
+      // a file, mirroring the BSON/xlsx jobs. Normal JSON stays in memory.
+      const streamedPath = request.mode === 'workbook'
+        ? path.join(path.resolve(config.tempStoragePath), `excel-json-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.json`)
+        : null;
+
+      let payload = null;
+      let sizeBytes;
+      if (streamedPath) {
+        await advance(jobId, 70, 'Writing JSON output');
+        try {
+          await writeJsonToFile(converted, streamedPath);
+        } catch (error) {
+          await purgeTempFile(streamedPath);
+          throw error;
+        }
+        ({ size: sizeBytes } = await fs.stat(streamedPath));
+      } else {
+        payload = JSON.stringify(converted, null, 2);
+        sizeBytes = Buffer.byteLength(payload, 'utf-8');
+      }
+
       const rowCount = request.mode === 'workbook'
         ? converted.sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0)
         : Object.values(converted.data).reduce((sum, rows) => sum + rows.length, 0);
@@ -458,7 +481,7 @@ async function executeConversionJob(jobId) {
           targetFormat: 'json',
           filename: `${baseName(job.originalFileName)}-${request.mode}.json`,
           mimeType: 'application/json',
-          sizeBytes: Buffer.byteLength(payload, 'utf-8'),
+          sizeBytes,
           durationMs: Date.now() - startedAt,
           sheetCount: converted.sheetCount,
           sheets: request.mode === 'workbook'
@@ -472,7 +495,7 @@ async function executeConversionJob(jobId) {
           integrityScore: validation.integrityScore,
           preview: request.mode === 'workbook' ? workbookPreview(converted) : normalPreview(converted),
         },
-        outputPath: null,
+        outputPath: streamedPath,
         payload,
       };
     }

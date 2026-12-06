@@ -20,6 +20,7 @@
     "test:coverage": "npm run test:coverage --workspace=frontend",
     "test:e2e": "playwright test",
     "smoke": "node scripts/smoke-test.mjs",
+    "benchmark": "node scripts/testing/benchmark-conversions.mjs",
     "test:watch": "npm run test:watch --workspace=frontend"
   },
   "keywords": [

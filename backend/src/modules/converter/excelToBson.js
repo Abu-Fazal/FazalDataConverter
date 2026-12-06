@@ -28,6 +28,10 @@ const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 const INT32_MIN = -2147483648;
 const INT32_MAX = 2147483647;
 
+// bson@6 serializes into a fixed 17 MB internal buffer; larger payloads throw
+// ERR_OUT_OF_RANGE. We surface that as a typed conversion error instead.
+const BSON_SERIALIZE_LIMIT_BYTES = 17 * 1024 * 1024;
+
 export class BsonConversionError extends Error {
   constructor(message, { code = 'ERR_BSON_CONVERSION', details = [] } = {}) {
     super(message);
@@ -370,7 +374,26 @@ export async function convertExcelToBson(filePath, outputPath, options = {}) {
     );
   }
 
-  const serializedBinary = BSON.serialize(bsonDocuments);
+  const documentCount = Object.values(bsonDocuments).reduce((sum, docs) => sum + docs.length, 0);
+  let serializedBinary;
+  try {
+    serializedBinary = BSON.serialize(bsonDocuments);
+  } catch (error) {
+    if (error instanceof RangeError || error?.code === 'ERR_OUT_OF_RANGE') {
+      throw new BsonConversionError(
+        `The BSON output exceeds the ${BSON_SERIALIZE_LIMIT_BYTES / (1024 * 1024)} MB serialization limit `
+          + `(${documentCount} row(s) across ${workbook.SheetNames.length} sheet(s)).`,
+        {
+          code: 'ERR_BSON_SIZE_LIMIT',
+          details: [
+            'bson@6 serializes into a fixed internal buffer; large workbooks cannot be emitted as a single document.',
+            error.message,
+          ],
+        },
+      );
+    }
+    throw error;
+  }
   await fs.writeFile(outputPath, serializedBinary);
 
   return {
@@ -378,7 +401,7 @@ export async function convertExcelToBson(filePath, outputPath, options = {}) {
     sizeBytes: serializedBinary.length,
     sheetCount: workbook.SheetNames.length,
     sheets: workbook.SheetNames,
-    documentCount: Object.values(bsonDocuments).reduce((sum, docs) => sum + docs.length, 0),
+    documentCount,
     sidecarValidated: Boolean(sidecar),
     warnings,
   };
