@@ -14,6 +14,8 @@ import { adminStore } from './modules/admin/adminStore.js';
 import { getSystemStatus } from './modules/admin/admin.service.js';
 import { initSentry } from './core/observability/sentry.js';
 import { runHealthChecks } from './core/observability/health-check.service.js';
+import swaggerUi from 'swagger-ui-express';
+import { openApiSpec } from './core/docs/openapi.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import converterRoutes from './modules/converter/converter.routes.js';
 import filesRoutes from './modules/storage/storage.routes.js';
@@ -121,6 +123,24 @@ app.get('/api/health', async (req, res) => {
     },
   });
 });
+
+// OpenAPI description + Swagger UI (P9.5). Read-only and mounted before the
+// rate limiter so loading the UI assets is never throttled. Helmet's CSP is
+// removed for this static bundle only because Swagger UI ships inline bootstrap
+// code; the rest of the API keeps the strict default policy.
+app.get('/api/openapi.json', (req, res) => {
+  res.type('application/json').send(JSON.stringify(openApiSpec));
+});
+
+app.use(
+  '/api/docs',
+  (req, res, next) => {
+    res.removeHeader('Content-Security-Policy');
+    next();
+  },
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpec, { customSiteTitle: 'FazalDataConverter API' }),
+);
 
 // General API rate limit (TRD §10.11, §12.5). Mounted after identifyUser so the
 // limiter can key authenticated traffic per account instead of shared IPs.
